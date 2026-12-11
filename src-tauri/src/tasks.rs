@@ -1,11 +1,12 @@
 use rusqlite::{OptionalExtension, Row, Transaction, params};
-use tauri::State;
+use tauri::{AppHandle, Manager};
 use uuid::Uuid;
 
 use crate::{
-    db::{AppError, Database, now_timestamp, record_sync_op},
+    db::{AppError, now_timestamp, record_sync_op, run_blocking},
     models::Task,
     ordering::sort_tasks,
+    suggest::{self, SuggestionState},
 };
 
 fn task_from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
@@ -57,6 +58,12 @@ pub(crate) fn soft_delete_for_note(
             "UPDATE tasks SET deleted_at = ?1, updated_at = ?1 WHERE id = ?2",
             params![now, task.id],
         )?;
+        suggest::replace_document_in_transaction(
+            transaction,
+            &format!("task:{}", task.id),
+            "",
+            now,
+        )?;
         task.deleted_at = Some(now);
         task.updated_at = now;
         record_sync_op(transaction, "task", &task.id, "delete", &task, now)?;
@@ -65,64 +72,83 @@ pub(crate) fn soft_delete_for_note(
 }
 
 #[tauri::command]
-pub async fn list_tasks(
-    database: State<'_, Database>,
-    note_id: String,
-) -> Result<Vec<Task>, AppError> {
-    let connection = database.lock()?;
-    let mut statement = connection.prepare(
-        "SELECT id, note_id, text, done, done_at, priority, position, updated_at, deleted_at
-         FROM tasks WHERE note_id = ?1 AND deleted_at IS NULL
-         ORDER BY done ASC, priority DESC, position ASC",
-    )?;
-    let mut tasks = statement
-        .query_map([note_id], task_from_row)?
-        .collect::<Result<Vec<_>, _>>()?;
-    sort_tasks(&mut tasks);
-    Ok(tasks)
+pub async fn list_tasks(app: AppHandle, note_id: String) -> Result<Vec<Task>, AppError> {
+    run_blocking(app, move |database| {
+        let connection = database.lock()?;
+        let mut statement = connection.prepare(
+            "SELECT id, note_id, text, done, done_at, priority, position, updated_at, deleted_at
+             FROM tasks WHERE note_id = ?1 AND deleted_at IS NULL
+             ORDER BY done ASC, priority DESC, position ASC",
+        )?;
+        let mut tasks = statement
+            .query_map([note_id], task_from_row)?
+            .collect::<Result<Vec<_>, _>>()?;
+        sort_tasks(&mut tasks);
+        Ok(tasks)
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn create_task(
-    database: State<'_, Database>,
+    app: AppHandle,
     note_id: String,
     text: String,
     position: i64,
+    priority: Option<i32>,
 ) -> Result<Task, AppError> {
-    let mut connection = database.lock()?;
-    let transaction = connection.transaction()?;
-    let note_exists: bool = transaction.query_row(
-        "SELECT EXISTS(SELECT 1 FROM notes WHERE id = ?1 AND deleted_at IS NULL)",
-        [&note_id],
-        |row| row.get(0),
-    )?;
-    if !note_exists {
-        return Err(AppError::NotFound("note"));
-    }
-    let now = now_timestamp();
-    let task = Task {
-        id: Uuid::now_v7().to_string(),
-        note_id,
-        text,
-        done: false,
-        done_at: None,
-        priority: 0,
-        position,
-        updated_at: now,
-        deleted_at: None,
-    };
-    transaction.execute(
-        "INSERT INTO tasks (id, note_id, text, done, done_at, priority, position, updated_at, deleted_at) VALUES (?1, ?2, ?3, 0, NULL, 0, ?4, ?5, NULL)",
-        params![task.id, task.note_id, task.text, task.position, now],
-    )?;
-    record_sync_op(&transaction, "task", &task.id, "create", &task, now)?;
-    transaction.commit()?;
-    Ok(task)
+    let priority = priority.unwrap_or(0);
+    validate_priority(priority)?;
+    let app_state = app.clone();
+    run_blocking(app, move |database| {
+        let mut connection = database.lock()?;
+        let transaction = connection.transaction()?;
+        let note_exists: bool = transaction.query_row(
+            "SELECT EXISTS(SELECT 1 FROM notes WHERE id = ?1 AND deleted_at IS NULL)",
+            [&note_id],
+            |row| row.get(0),
+        )?;
+        if !note_exists {
+            return Err(AppError::NotFound("note"));
+        }
+        let now = now_timestamp();
+        let task = Task {
+            id: Uuid::now_v7().to_string(),
+            note_id,
+            text,
+            done: false,
+            done_at: None,
+            priority,
+            position,
+            updated_at: now,
+            deleted_at: None,
+        };
+        transaction.execute(
+            "INSERT INTO tasks (id, note_id, text, done, done_at, priority, position, updated_at, deleted_at) VALUES (?1, ?2, ?3, 0, NULL, ?4, ?5, ?6, NULL)",
+            params![task.id, task.note_id, task.text, task.priority, task.position, now],
+        )?;
+        suggest::replace_document_in_transaction(
+            &transaction,
+            &format!("task:{}", task.id),
+            &task.text,
+            now,
+        )?;
+        record_sync_op(&transaction, "task", &task.id, "create", &task, now)?;
+        transaction.commit()?;
+        suggest::update_memory(
+            &app_state.state::<SuggestionState>(),
+            &format!("task:{}", task.id),
+            &task.text,
+            now,
+        );
+        Ok(task)
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn update_task(
-    database: State<'_, Database>,
+    app: AppHandle,
     task_id: String,
     text: String,
     done: bool,
@@ -130,52 +156,84 @@ pub async fn update_task(
     position: i64,
 ) -> Result<Task, AppError> {
     validate_priority(priority)?;
-    let mut connection = database.lock()?;
-    let transaction = connection.transaction()?;
-    let existing_done_at: Option<i64> = transaction
-        .query_row(
-            "SELECT done_at FROM tasks WHERE id = ?1 AND deleted_at IS NULL",
+    let app_state = app.clone();
+    run_blocking(app, move |database| {
+        let mut connection = database.lock()?;
+        let transaction = connection.transaction()?;
+        let existing_done_at: Option<i64> = transaction
+            .query_row(
+                "SELECT done_at FROM tasks WHERE id = ?1 AND deleted_at IS NULL",
+                [&task_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or(AppError::NotFound("task"))?;
+        let now = now_timestamp();
+        let done_at = completion_timestamp(done, existing_done_at, now);
+        transaction.execute(
+            "UPDATE tasks SET text = ?1, done = ?2, done_at = ?3, priority = ?4, position = ?5, updated_at = ?6 WHERE id = ?7",
+            params![text, done, done_at, priority, position, now, task_id],
+        )?;
+        let task = transaction.query_row(
+            "SELECT id, note_id, text, done, done_at, priority, position, updated_at, deleted_at FROM tasks WHERE id = ?1",
             [&task_id],
-            |row| row.get(0),
-        )
-        .optional()?
-        .ok_or(AppError::NotFound("task"))?;
-    let now = now_timestamp();
-    let done_at = completion_timestamp(done, existing_done_at, now);
-    transaction.execute(
-        "UPDATE tasks SET text = ?1, done = ?2, done_at = ?3, priority = ?4, position = ?5, updated_at = ?6 WHERE id = ?7",
-        params![text, done, done_at, priority, position, now, task_id],
-    )?;
-    let task = transaction.query_row(
-        "SELECT id, note_id, text, done, done_at, priority, position, updated_at, deleted_at FROM tasks WHERE id = ?1",
-        [&task_id],
-        task_from_row,
-    )?;
-    record_sync_op(&transaction, "task", &task.id, "update", &task, now)?;
-    transaction.commit()?;
-    Ok(task)
+            task_from_row,
+        )?;
+        suggest::replace_document_in_transaction(
+            &transaction,
+            &format!("task:{}", task.id),
+            &task.text,
+            now,
+        )?;
+        record_sync_op(&transaction, "task", &task.id, "update", &task, now)?;
+        transaction.commit()?;
+        suggest::update_memory(
+            &app_state.state::<SuggestionState>(),
+            &format!("task:{}", task.id),
+            &task.text,
+            now,
+        );
+        Ok(task)
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn delete_task(database: State<'_, Database>, task_id: String) -> Result<(), AppError> {
-    let mut connection = database.lock()?;
-    let transaction = connection.transaction()?;
-    let now = now_timestamp();
-    let changed = transaction.execute(
-        "UPDATE tasks SET deleted_at = ?1, updated_at = ?1 WHERE id = ?2 AND deleted_at IS NULL",
-        params![now, task_id],
-    )?;
-    if changed == 0 {
-        return Err(AppError::NotFound("task"));
-    }
-    let task = transaction.query_row(
-        "SELECT id, note_id, text, done, done_at, priority, position, updated_at, deleted_at FROM tasks WHERE id = ?1",
-        [&task_id],
-        task_from_row,
-    )?;
-    record_sync_op(&transaction, "task", &task.id, "delete", &task, now)?;
-    transaction.commit()?;
-    Ok(())
+pub async fn delete_task(app: AppHandle, task_id: String) -> Result<(), AppError> {
+    let app_state = app.clone();
+    run_blocking(app, move |database| {
+        let mut connection = database.lock()?;
+        let transaction = connection.transaction()?;
+        let now = now_timestamp();
+        let changed = transaction.execute(
+            "UPDATE tasks SET deleted_at = ?1, updated_at = ?1 WHERE id = ?2 AND deleted_at IS NULL",
+            params![now, task_id],
+        )?;
+        if changed == 0 {
+            return Err(AppError::NotFound("task"));
+        }
+        let task = transaction.query_row(
+            "SELECT id, note_id, text, done, done_at, priority, position, updated_at, deleted_at FROM tasks WHERE id = ?1",
+            [&task_id],
+            task_from_row,
+        )?;
+        suggest::replace_document_in_transaction(
+            &transaction,
+            &format!("task:{}", task.id),
+            "",
+            now,
+        )?;
+        record_sync_op(&transaction, "task", &task.id, "delete", &task, now)?;
+        transaction.commit()?;
+        suggest::update_memory(
+            &app_state.state::<SuggestionState>(),
+            &format!("task:{}", task.id),
+            "",
+            now,
+        );
+        Ok(())
+    })
+    .await
 }
 
 #[cfg(test)]

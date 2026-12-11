@@ -3,6 +3,9 @@ mod models;
 mod notes;
 mod ordering;
 mod profiles;
+mod search;
+mod spell;
+mod suggest;
 pub mod sync;
 mod tasks;
 #[path = "window/mod.rs"]
@@ -39,9 +42,23 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             let database = db::Database::open(&data_dir.join("dev-notes.sqlite3"))?;
             profiles::ensure_default_profile(&database)?;
             app.manage(database);
+            app.manage(suggest::SuggestionState::default());
+            app.manage(spell::SpellState::default());
             let database = app.state::<db::Database>();
             let app_handle = app.handle().clone();
             window::initialize(&app_handle, &database).map_err(std::io::Error::other)?;
+            let suggestion_app = app_handle.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let database = suggestion_app.state::<db::Database>();
+                let suggestion_state = suggestion_app.state::<suggest::SuggestionState>();
+                if let Err(error) = suggest::initialize(database.inner(), &suggestion_state) {
+                    eprintln!("dev-notes: failed to initialize suggestions: {error}");
+                }
+                let spell_state = suggestion_app.state::<spell::SpellState>();
+                if let Err(error) = spell::initialize(database.inner(), &spell_state) {
+                    eprintln!("dev-notes: failed to initialize spellcheck: {error}");
+                }
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -58,6 +75,22 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             tasks::create_task,
             tasks::update_task,
             tasks::delete_task,
+            suggest::suggest_completion,
+            suggest::dismiss_suggestion,
+            suggest::rebuild_suggestion_index,
+            suggest::get_suggestion_settings,
+            suggest::save_suggestion_settings,
+            spell::spell_check_words,
+            spell::spell_suggestions,
+            spell::add_to_dictionary,
+            spell::get_spell_settings,
+            spell::save_spell_settings,
+            search::search_tasks,
+            search::list_all_view_notes,
+            search::list_all_view_tasks,
+            search::get_all_view_filters,
+            search::save_all_view_filters,
+            search::get_profile_pending_high_counts,
             window::set_window_title,
             window::get_window_state,
             window::save_window_state,

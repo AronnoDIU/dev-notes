@@ -6,6 +6,7 @@ use std::{
 
 use rusqlite::{Connection, Transaction};
 use serde::Serialize;
+use tauri::{AppHandle, Manager};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -21,8 +22,23 @@ pub enum AppError {
     NotFound(&'static str),
     #[error("database lock is unavailable")]
     LockUnavailable,
+    #[error("background operation failed: {0}")]
+    BackgroundTask(String),
     #[error("unsupported database version {0}")]
     UnsupportedDatabaseVersion(i64),
+}
+
+pub async fn run_blocking<T, F>(app: AppHandle, operation: F) -> Result<T, AppError>
+where
+    T: Send + 'static,
+    F: FnOnce(&Database) -> Result<T, AppError> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(move || {
+        let database = app.state::<Database>();
+        operation(database.inner())
+    })
+    .await
+    .map_err(|error| AppError::BackgroundTask(error.to_string()))?
 }
 
 impl serde::Serialize for AppError {
@@ -82,7 +98,10 @@ impl Database {
     }
 
     fn migrate(connection: &mut Connection) -> Result<(), AppError> {
-        const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_init.sql")];
+        const MIGRATIONS: &[&str] = &[
+            include_str!("../migrations/0001_init.sql"),
+            include_str!("../migrations/0002_phase_2.sql"),
+        ];
         connection.pragma_update(None, "foreign_keys", "ON")?;
         let current_version: i64 =
             connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -142,12 +161,23 @@ mod tests {
         let database = Database::in_memory()?;
         let connection = database.lock()?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        assert_eq!(version, 1);
+        assert_eq!(version, 2);
         let foreign_keys_enabled: bool =
             connection.pragma_query_value(None, "foreign_keys", |row| row.get(0))?;
         assert!(foreign_keys_enabled);
 
-        for table in ["profiles", "notes", "tasks", "sync_queue", "settings"] {
+        for table in [
+            "profiles",
+            "notes",
+            "tasks",
+            "sync_queue",
+            "settings",
+            "suggestion_terms",
+            "suggestion_bigrams",
+            "user_dictionary",
+            "task_search",
+            "note_search",
+        ] {
             let exists: bool = connection.query_row(
                 "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
                 [table],
