@@ -1,18 +1,22 @@
 import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import { TaskTextEditor } from "../editor/TaskTextEditor";
 import { sortTasks, taskNumbers } from "../store/ordering";
-import type { Priority, Task } from "../store/types";
+import type { Priority, SpellSettings, SuggestionSettings, Task } from "../store/types";
 
 const priorityNames = ["No priority", "Low priority", "Medium priority", "High priority"];
 
 interface ChecklistEditorProps {
   tasks: Task[];
   onChange: (taskId: string, patch: Partial<Task>, persistNow?: boolean) => void;
-  onAddTask: () => void;
+  onAddTask: (taskId?: string) => void;
   onDeleteTask: (taskId: string) => void;
-  onBlurTask: (taskId: string) => void;
   focusTaskId: string | null;
   onTaskFocused: (taskId: string) => void;
+  onMoveTask: (taskId: string, direction: "up" | "down") => void;
+  suggestionSettings: SuggestionSettings;
+  spellSettings: SpellSettings;
+  sortMode: "priority" | "updated";
+  highlightedTaskId: string | null;
 }
 
 export const ChecklistEditor = memo(function ChecklistEditor({
@@ -20,13 +24,25 @@ export const ChecklistEditor = memo(function ChecklistEditor({
   onChange,
   onAddTask,
   onDeleteTask,
-  onBlurTask,
   focusTaskId,
   onTaskFocused,
+  onMoveTask,
+  suggestionSettings,
+  spellSettings,
+  sortMode,
+  highlightedTaskId,
 }: ChecklistEditorProps) {
   const checklistRef = useRef<HTMLDivElement>(null);
   const previousPositions = useRef(new Map<string, number>());
-  const orderedTasks = useMemo(() => sortTasks(tasks), [tasks]);
+  const orderedTasks = useMemo(
+    () =>
+      sortMode === "updated"
+        ? [...tasks].sort(
+            (left, right) => right.updated_at - left.updated_at || left.position - right.position,
+          )
+        : sortTasks(tasks),
+    [sortMode, tasks],
+  );
   const numbers = useMemo(() => taskNumbers(orderedTasks), [orderedTasks]);
 
   useLayoutEffect(() => {
@@ -53,20 +69,9 @@ export const ChecklistEditor = memo(function ChecklistEditor({
     <div className="checklist" aria-label="Tasks" ref={checklistRef}>
       {orderedTasks.map((task) => (
         <div
-          className={`task-row ${task.done ? "is-done" : ""}`}
+          className={`task-row ${task.done ? "is-done" : ""} ${highlightedTaskId === task.id ? "is-search-highlight" : ""}`}
           data-task-id={task.id}
           key={task.id}
-          onKeyDownCapture={(event) => {
-            if (event.ctrlKey && !event.altKey && ["1", "2", "3"].includes(event.key)) {
-              event.preventDefault();
-              onChange(task.id, { priority: Number(event.key) as Priority }, true);
-            }
-          }}
-          onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-              onBlurTask(task.id);
-            }
-          }}
         >
           <button
             className="task-checkbox"
@@ -85,9 +90,14 @@ export const ChecklistEditor = memo(function ChecklistEditor({
             text={task.text}
             number={numbers[task.id]}
             focusWhenCreated={focusTaskId === task.id}
-            onTextChange={(taskId, text) => onChange(taskId, { text })}
+            onTextChange={(taskId, text, persistNow) => onChange(taskId, { text }, persistNow)}
             onAddTask={onAddTask}
             onFocused={onTaskFocused}
+            suggestionSettings={suggestionSettings}
+            spellSettings={spellSettings}
+            onPriorityChange={(taskId, priority) => onChange(taskId, { priority }, true)}
+            onToggleDone={(taskId) => onChange(taskId, { done: !task.done }, true)}
+            onMoveTask={onMoveTask}
           />
           <button
             className={`priority-chip priority-${task.priority}`}
@@ -114,7 +124,7 @@ export const ChecklistEditor = memo(function ChecklistEditor({
           </button>
         </div>
       ))}
-      <button className="add-task-button" type="button" onClick={onAddTask}>
+      <button className="add-task-button" type="button" onClick={() => onAddTask()}>
         <span aria-hidden="true">＋</span> Add a task
       </button>
     </div>

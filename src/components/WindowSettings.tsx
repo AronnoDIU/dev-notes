@@ -9,15 +9,31 @@ import {
   type WindowLevel,
   type WindowState,
 } from "../store/window";
+import type { SpellSettings, SuggestionSettings } from "../store/types";
 
 interface WindowSettingsProps {
   state: WindowState;
   monitors: MonitorInfo[];
   onClose: () => void;
   onSave: (operation: Promise<WindowState>) => void;
+  suggestionSettings: SuggestionSettings;
+  spellSettings: SpellSettings;
+  onSaveSuggestionSettings: (settings: SuggestionSettings) => void;
+  onSaveSpellSettings: (settings: SpellSettings) => void;
+  onRebuildSuggestionIndex: () => void;
 }
 
-export function WindowSettings({ state, monitors, onClose, onSave }: WindowSettingsProps) {
+export function WindowSettings({
+  state,
+  monitors,
+  onClose,
+  onSave,
+  suggestionSettings,
+  spellSettings,
+  onSaveSuggestionSettings,
+  onSaveSpellSettings,
+  onRebuildSuggestionIndex,
+}: WindowSettingsProps) {
   return (
     <main className="settings-screen">
       <header className="settings-header">
@@ -98,6 +114,81 @@ export function WindowSettings({ state, monitors, onClose, onSave }: WindowSetti
             onChange={(event) => onSave(setAutostartEnabled(event.currentTarget.checked))}
           />
         </label>
+      </section>
+      <section className="settings-group" aria-label="Writing assistance">
+        <div className="settings-field">
+          <label className="assistance-option">
+            <span>
+              <strong>Ghost-text suggestions</strong>
+              <small>Offline completions from your notes and the developer wordlist.</small>
+            </span>
+            <input
+              type="checkbox"
+              checked={suggestionSettings.enabled}
+              onChange={(event) =>
+                onSaveSuggestionSettings({
+                  ...suggestionSettings,
+                  enabled: event.currentTarget.checked,
+                })
+              }
+            />
+          </label>
+          <label className="settings-field">
+            <span>Minimum suggestion prefix</span>
+            <select
+              value={suggestionSettings.minimum_prefix_length}
+              onChange={(event) =>
+                onSaveSuggestionSettings({
+                  ...suggestionSettings,
+                  minimum_prefix_length: Number(event.currentTarget.value),
+                })
+              }
+            >
+              {[2, 3, 4].map((length) => (
+                <option key={length} value={length}>
+                  {length} characters
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <div className="settings-field">
+          <label className="assistance-option">
+            <span>
+              <strong>Spellcheck</strong>
+              <small>Local en_US Hunspell dictionary; code-like words are ignored.</small>
+            </span>
+            <input
+              type="checkbox"
+              checked={spellSettings.enabled}
+              onChange={(event) =>
+                onSaveSpellSettings({
+                  ...spellSettings,
+                  enabled: event.currentTarget.checked,
+                })
+              }
+            />
+          </label>
+          <label className="settings-field">
+            <span>Dictionary language</span>
+            <select
+              value={spellSettings.language}
+              onChange={(event) =>
+                onSaveSpellSettings({ ...spellSettings, language: event.currentTarget.value })
+              }
+            >
+              <option value="en_US">English (United States)</option>
+            </select>
+          </label>
+        </div>
+        <button
+          className="preset-button"
+          type="button"
+          onClick={onRebuildSuggestionIndex}
+          title="Rebuild the local autocomplete index from active notes and tasks"
+        >
+          Rebuild suggestion vocabulary
+        </button>
       </section>
       <p className="settings-footnote">Panel size and position are saved automatically.</p>
     </main>

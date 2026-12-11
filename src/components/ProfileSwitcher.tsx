@@ -4,6 +4,7 @@ import type { Profile } from "../store/types";
 interface ProfileSwitcherProps {
   profiles: Profile[];
   selectedProfile: string;
+  pendingHighCounts: Record<string, number>;
   onSelect: (profileId: string) => void;
   onCreate: () => void;
 }
@@ -11,9 +12,14 @@ interface ProfileSwitcherProps {
 export function ProfileSwitcher({
   profiles,
   selectedProfile,
+  pendingHighCounts,
   onSelect,
   onCreate,
 }: ProfileSwitcherProps) {
+  const allPendingHigh = profiles.reduce(
+    (total, profile) => total + (pendingHighCounts[profile.id] ?? 0),
+    0,
+  );
   return (
     <nav className="profile-switcher" aria-label="Profiles">
       <button
@@ -26,6 +32,14 @@ export function ProfileSwitcher({
           ◷
         </span>
         <span>All notes</span>
+        {allPendingHigh > 0 ? (
+          <span
+            className="profile-high-badge"
+            aria-label={`${allPendingHigh} pending high-priority tasks`}
+          >
+            {allPendingHigh}
+          </span>
+        ) : null}
       </button>
       <div className="profile-tab-list">
         {profiles.map((profile) => {
@@ -44,6 +58,14 @@ export function ProfileSwitcher({
                 {profile.icon}
               </span>
               <span>{profile.name}</span>
+              {(pendingHighCounts[profile.id] ?? 0) > 0 ? (
+                <span
+                  className="profile-high-badge"
+                  aria-label={`${pendingHighCounts[profile.id]} pending high-priority tasks`}
+                >
+                  {pendingHighCounts[profile.id]}
+                </span>
+              ) : null}
             </button>
           );
         })}

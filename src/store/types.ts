@@ -31,3 +31,51 @@ export interface Task {
   updated_at: number;
   deleted_at: number | null;
 }
+
+export interface SuggestionSettings {
+  enabled: boolean;
+  minimum_prefix_length: number;
+}
+
+export interface SpellSettings {
+  enabled: boolean;
+  language: string;
+}
+
+export interface SuggestionResponse {
+  request_id: number;
+  suggestion: string | null;
+}
+
+export interface SearchHit {
+  taskId: string | null;
+  noteId: string;
+  noteTitle: string;
+  taskText: string;
+  done: boolean;
+  priority: Priority;
+  position: number;
+  updatedAt: number;
+  profileId: string;
+  profileName: string;
+  profileColor: string;
+  snippet: string;
+}
+
+export interface SearchResponse {
+  requestId: number;
+  results: SearchHit[];
+}
+
+export interface AllViewFilters {
+  priority: "any" | "high" | "medium" | "low" | "none";
+  status: "pending" | "done" | "all";
+  profile_ids: string[];
+  sort: "priority" | "updated";
+}
+
+export interface AllViewNote {
+  note: Note;
+  profileName: string;
+  profileColor: string;
+}
