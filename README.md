@@ -1,6 +1,6 @@
 # Daymark
 
-Daymark is an offline-first desktop notes and checklist app for developers. The local SQLite database is the source of truth; the app makes no network requests and sync is intentionally not implemented in Phase 0/1.
+Daymark is an offline-first desktop notes and checklist app for developers. The local SQLite database is the source of truth; the app makes no network requests and sync is intentionally not implemented in Phase 0–2.
 
 ## Requirements on Ubuntu 26.04
 
@@ -48,8 +48,13 @@ GitHub Actions runs the frontend checks and Rust formatting, tests, Clippy, and 
 ## Current features
 
 - Profiles with accent colors, profile shortcuts (`Ctrl+Alt+1` through `Ctrl+Alt+9`) and an All-notes view.
+- All-view priority/status/profile filters, priority or updated-time sorting, and indexed pending-high badges.
 - Date/time note titles using the current local locale; titles remain editable.
 - TipTap task text, checkbox completion, priority chips, and `Ctrl+1`, `Ctrl+2`, `Ctrl+3` priority shortcuts.
+- Offline ghost-text completion from your own note/task vocabulary and a bundled developer wordlist; Tab accepts and Esc dismisses suggestions.
+- Offline en_US Hunspell spellcheck with code-like token exclusions, contextual suggestions, Ignore, and a persistent user dictionary.
+- SQLite FTS5 search over task text and note titles (`Ctrl+K`), with profile scope, grouped snippets, keyboard navigation, and task highlighting.
+- Central keyboard shortcut help (`Ctrl+/` or `?` outside text inputs); see the help overlay for the full registry.
 - Display ordering is unfinished first, then higher priority, then position; completed tasks move to the bottom. One-based numbers are calculated at render time and are never persisted.
 - CRUD changes use UUIDv7 IDs, integer Unix timestamps, soft deletes, and an outbox entry in the same SQLite transaction.
 - Light and dark appearance follow the operating-system preference.
@@ -65,4 +70,6 @@ The system tray provides Show, Hide, Settings, and Quit actions. The app persist
 
 Autostart is optional and disabled by default; enabling it restores the last saved visible/hidden state. See [`docs/phase-1.5-manual-tests.md`](docs/phase-1.5-manual-tests.md) for a desktop verification checklist.
 
-Google sign-in, sync providers, autocomplete, and bundled spell-check dictionary remain later-phase work.
+The bundled en_US Hunspell files and their complete upstream notice are listed in [`THIRD_PARTY.md`](THIRD_PARTY.md). `@tiptap/pm` is a direct dependency because the Phase 2 extensions implement ProseMirror plugins and decorations using Tiptap's matching ProseMirror versions.
+
+See [`docs/phase-2-manual-tests.md`](docs/phase-2-manual-tests.md) for feature and performance verification, including the 500-task typing check. Later phases include Google sign-in and sync providers.
