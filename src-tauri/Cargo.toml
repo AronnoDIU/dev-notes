@@ -17,9 +17,19 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package.libsqlite3-sys]
+opt-level = 2
+
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] } # System tray is the recovery path for a hidden panel.
 tauri-plugin-opener = "2"
+# Provides the required single-process activation/toggle behavior over DBus on Linux.
+tauri-plugin-single-instance = "2"
+# Provides an optional cross-platform login startup entry controlled from Settings.
+tauri-plugin-autostart = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.37", features = ["bundled"] }

@@ -24,11 +24,7 @@ npm ci
 npm run tauri dev
 ```
 
-To use the X11 backend (also useful for testing the later sidebar/window work) on a Wayland desktop:
-
-```sh
-GDK_BACKEND=x11 npm run tauri dev
-```
+When launched from a Wayland session, the Linux entry point sets `GDK_BACKEND=x11` before GTK/Tauri initialization and logs the selected backend. The sidebar currently runs under XWayland because GNOME/Wayland does not allow ordinary apps to position themselves; no screen space is reserved and maximized windows may overlap the panel. If XWayland reports the whole display as the work area, the app assumes a 32px top bar (a platform-dependent limitation).
 
 The app creates its SQLite database in Tauri's platform app-data directory as `dev-notes.sqlite3`. On the first launch it creates the `Personal` profile. SQLite migrations are versioned in `src-tauri/migrations`; writes are transactional and also append to the local `sync_queue` outbox. The outbox is only a future integration seam—there is no sync worker or remote service in these phases.
 
@@ -57,5 +53,16 @@ GitHub Actions runs the frontend checks and Rust formatting, tests, Clippy, and 
 - Display ordering is unfinished first, then higher priority, then position; completed tasks move to the bottom. One-based numbers are calculated at render time and are never persisted.
 - CRUD changes use UUIDv7 IDs, integer Unix timestamps, soft deletes, and an outbox entry in the same SQLite transaction.
 - Light and dark appearance follow the operating-system preference.
+- Pinned left-edge panel with hide/handle, monitor selection, floating/full-height layouts, resizing, presets, always-on-top/desktop-widget levels, tray recovery, and optional login autostart.
 
-The pinned/resizable sidebar, Google sign-in, sync providers, autocomplete, and bundled spell-check dictionary are later-phase work and are not included.
+## Panel controls on GNOME
+
+The system tray provides Show, Hide, Settings, and Quit actions. The app persists panel geometry and visibility in the existing SQLite `settings` table; if a saved monitor is disconnected, it falls back to the primary display. Use the `--toggle` argument to toggle the panel from a GNOME custom keyboard shortcut:
+
+1. Open **Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts**.
+2. Add a shortcut with command `dev-notes --toggle` (use the full executable path if it is not on `PATH`).
+3. Assign the desired key combination. Global shortcut plugins are intentionally not used because they are unreliable under Wayland.
+
+Autostart is optional and disabled by default; enabling it restores the last saved visible/hidden state. See [`docs/phase-1.5-manual-tests.md`](docs/phase-1.5-manual-tests.md) for a desktop verification checklist.
+
+Google sign-in, sync providers, autocomplete, and bundled spell-check dictionary remain later-phase work.

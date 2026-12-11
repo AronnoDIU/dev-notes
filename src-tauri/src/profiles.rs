@@ -86,7 +86,7 @@ fn insert_profile(
 }
 
 #[tauri::command]
-pub fn list_profiles(database: State<'_, Database>) -> Result<Vec<Profile>, AppError> {
+pub async fn list_profiles(database: State<'_, Database>) -> Result<Vec<Profile>, AppError> {
     let connection = database.lock()?;
     let mut statement = connection.prepare(
         "SELECT id, name, icon, color, position, is_default, updated_at, deleted_at FROM profiles WHERE deleted_at IS NULL ORDER BY position ASC, name ASC",
@@ -98,7 +98,7 @@ pub fn list_profiles(database: State<'_, Database>) -> Result<Vec<Profile>, AppE
 }
 
 #[tauri::command]
-pub fn create_profile(
+pub async fn create_profile(
     database: State<'_, Database>,
     name: String,
     icon: String,
@@ -125,7 +125,7 @@ pub fn create_profile(
 }
 
 #[tauri::command]
-pub fn update_profile(
+pub async fn update_profile(
     database: State<'_, Database>,
     profile_id: String,
     name: String,
@@ -162,7 +162,10 @@ pub fn update_profile(
 }
 
 #[tauri::command]
-pub fn delete_profile(database: State<'_, Database>, profile_id: String) -> Result<(), AppError> {
+pub async fn delete_profile(
+    database: State<'_, Database>,
+    profile_id: String,
+) -> Result<(), AppError> {
     let mut connection = database.lock()?;
     let transaction = connection.transaction()?;
     let profile = transaction

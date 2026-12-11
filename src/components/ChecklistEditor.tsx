@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import { TaskTextEditor } from "../editor/TaskTextEditor";
 import { sortTasks, taskNumbers } from "../store/ordering";
 import type { Priority, Task } from "../store/types";
@@ -15,7 +15,7 @@ interface ChecklistEditorProps {
   onTaskFocused: (taskId: string) => void;
 }
 
-export function ChecklistEditor({
+export const ChecklistEditor = memo(function ChecklistEditor({
   tasks,
   onChange,
   onAddTask,
@@ -30,6 +30,7 @@ export function ChecklistEditor({
   const numbers = useMemo(() => taskNumbers(orderedTasks), [orderedTasks]);
 
   useLayoutEffect(() => {
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const rows = checklistRef.current?.querySelectorAll<HTMLElement>("[data-task-id]") ?? [];
     const nextPositions = new Map<string, number>();
     rows.forEach((row) => {
@@ -37,7 +38,7 @@ export function ChecklistEditor({
       if (!taskId) return;
       const top = row.getBoundingClientRect().top;
       const previousTop = previousPositions.current.get(taskId);
-      if (previousTop !== undefined && previousTop !== top) {
+      if (!reduceMotion && previousTop !== undefined && previousTop !== top) {
         row.animate(
           [{ transform: `translateY(${previousTop - top}px)` }, { transform: "translateY(0)" }],
           { duration: 260, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
@@ -118,4 +119,4 @@ export function ChecklistEditor({
       </button>
     </div>
   );
-}
+});

@@ -62,6 +62,25 @@ impl Database {
             .map_err(|_| AppError::LockUnavailable)
     }
 
+    pub fn setting(&self, key: &str) -> Result<Option<String>, AppError> {
+        use rusqlite::OptionalExtension;
+
+        self.lock()?
+            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| {
+                row.get(0)
+            })
+            .optional()
+            .map_err(AppError::from)
+    }
+
+    pub fn save_setting(&self, key: &str, value: &str) -> Result<(), AppError> {
+        self.lock()?.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, value),
+        )?;
+        Ok(())
+    }
+
     fn migrate(connection: &mut Connection) -> Result<(), AppError> {
         const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_init.sql")];
         connection.pragma_update(None, "foreign_keys", "ON")?;

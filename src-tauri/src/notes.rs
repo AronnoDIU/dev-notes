@@ -20,7 +20,7 @@ fn note_from_row(row: &Row<'_>) -> rusqlite::Result<Note> {
 }
 
 #[tauri::command]
-pub fn list_notes(
+pub async fn list_notes(
     database: State<'_, Database>,
     profile_id: Option<String>,
 ) -> Result<Vec<Note>, AppError> {
@@ -38,7 +38,7 @@ pub fn list_notes(
 }
 
 #[tauri::command]
-pub fn create_note(
+pub async fn create_note(
     database: State<'_, Database>,
     profile_id: String,
     title: String,
@@ -72,7 +72,7 @@ pub fn create_note(
 }
 
 #[tauri::command]
-pub fn update_note(
+pub async fn update_note(
     database: State<'_, Database>,
     note_id: String,
     title: String,
@@ -98,7 +98,7 @@ pub fn update_note(
 }
 
 #[tauri::command]
-pub fn move_note(
+pub async fn move_note(
     database: State<'_, Database>,
     note_id: String,
     profile_id: String,
@@ -132,7 +132,7 @@ pub fn move_note(
 }
 
 #[tauri::command]
-pub fn delete_note(database: State<'_, Database>, note_id: String) -> Result<(), AppError> {
+pub async fn delete_note(database: State<'_, Database>, note_id: String) -> Result<(), AppError> {
     let mut connection = database.lock()?;
     let transaction = connection.transaction()?;
     let now = now_timestamp();

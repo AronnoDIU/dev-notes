@@ -1,7 +1,19 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+  type TransitionEvent as ReactTransitionEvent,
+} from "react";
+import { getCurrentWindow, LogicalPosition } from "@tauri-apps/api/window";
 import { ChecklistEditor } from "./components/ChecklistEditor";
 import { NoteList } from "./components/NoteList";
 import { ProfileSwitcher } from "./components/ProfileSwitcher";
+import { WindowHandle } from "./components/WindowHandle";
+import { WindowSettings } from "./components/WindowSettings";
 import { useWorkspace } from "./hooks/useWorkspace";
 import {
   createNote,
@@ -16,6 +28,15 @@ import {
 } from "./store/ipc";
 import { sortTasks } from "./store/ordering";
 import type { Task } from "./store/types";
+import {
+  finishHidePanel,
+  getMonitors,
+  getWindowState,
+  hidePanel,
+  setWidthPreset,
+  type MonitorInfo,
+  type WindowState,
+} from "./store/window";
 import "./App.css";
 
 const profileColors = ["#7968f5", "#e17d54", "#358e80", "#c55d91", "#6687ca"];
@@ -27,7 +48,7 @@ function formatNoteTitle(): string {
   }).format(new Date());
 }
 
-function App() {
+function WorkspaceApp() {
   const {
     profiles,
     setProfiles,
@@ -41,6 +62,22 @@ function App() {
     refreshNotes,
     refreshProfiles,
   } = useWorkspace();
+  const panelWindow = useMemo(() => getCurrentWindow(), []);
+  const [windowState, setWindowState] = useState<WindowState | null>(null);
+  const [monitors, setMonitors] = useState<MonitorInfo[]>([]);
+  const [showNotesList, setShowNotesList] = useState(true);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [sizeMenuOpen, setSizeMenuOpen] = useState(false);
+  const [slidingOut, setSlidingOut] = useState(false);
+  const dragSession = useRef<{
+    pointerId: number;
+    pointerY: number;
+    windowX: number;
+    windowY: number;
+    pendingY: number;
+    frameId: number | null;
+    ready: boolean;
+  } | null>(null);
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [focusTaskId, setFocusTaskId] = useState<string | null>(null);
@@ -52,6 +89,49 @@ function App() {
     profiles.find((profile) => profile.id === activeNote?.profile_id) ??
     profiles.find((profile) => profile.is_default);
   const shellStyle = { "--accent": accentProfile?.color ?? "#7968f5" } as CSSProperties;
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([getWindowState(), getMonitors()])
+      .then(([nextState, nextMonitors]) => {
+        if (!active) return;
+        setWindowState(nextState);
+        setMonitors(nextMonitors);
+      })
+      .catch((reason: unknown) => {
+        if (active) setError(String(reason));
+      });
+    return () => {
+      active = false;
+    };
+  }, [setError]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: Array<() => void> = [];
+    const subscribe = async () => {
+      const callbacks = await Promise.all([
+        panelWindow.listen("panel-slide-out", () => {
+          setSlidingOut(true);
+          if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            void finishHidePanel().catch((reason: unknown) => setError(String(reason)));
+          }
+        }),
+        panelWindow.listen("panel-slide-in", () => setSlidingOut(false)),
+        panelWindow.listen("open-settings", () => {
+          setSettingsOpen(true);
+          setShowNotesList(false);
+        }),
+      ]);
+      if (cancelled) callbacks.forEach((callback) => callback());
+      else unlisten = callbacks;
+    };
+    void subscribe().catch((reason: unknown) => setError(String(reason)));
+    return () => {
+      cancelled = true;
+      unlisten.forEach((callback) => callback());
+    };
+  }, [panelWindow, setError]);
 
   useEffect(() => {
     if (!activeNoteId && !loading && visibleNotes.length > 0) {
@@ -141,6 +221,8 @@ function App() {
       setSelectedProfile(profileId);
       const nextNotes = await refreshNotes(profileId === "all" ? null : profileId);
       setActiveNoteId(nextNotes[0]?.id ?? null);
+      setSettingsOpen(false);
+      setShowNotesList(nextNotes.length === 0);
     },
     [refreshNotes, setSelectedProfile],
   );
@@ -177,6 +259,8 @@ function App() {
       setTasks([firstTask]);
       setActiveNoteId(note.id);
       setFocusTaskId(firstTask.id);
+      setShowNotesList(false);
+      setSettingsOpen(false);
       if (!nextNotes.some((item) => item.id === note.id)) setNotes([note, ...nextNotes]);
     } catch (reason) {
       setError(String(reason));
@@ -213,6 +297,17 @@ function App() {
   const handleTaskFocused = useCallback((taskId: string) => {
     setFocusTaskId((current) => (current === taskId ? null : current));
   }, []);
+
+  const addTask = useCallback(() => {
+    void handleCreateTask();
+  }, [handleCreateTask]);
+
+  const deleteTaskCallback = useCallback(
+    (taskId: string) => {
+      void handleDeleteTask(taskId);
+    },
+    [handleDeleteTask],
+  );
 
   const handleMoveNote = useCallback(
     async (noteId: string, profileId: string) => {
@@ -275,39 +370,161 @@ function App() {
     }
   };
 
-  return (
-    <div className="app-shell" style={shellStyle}>
-      <aside className="sidebar">
-        <a className="brand" href="#workspace" aria-label="Daymark home">
-          <span className="brand-mark" aria-hidden="true">
-            d.
-          </span>
-          <span>daymark</span>
-          <span className="brand-beta">LOCAL</span>
-        </a>
-        <ProfileSwitcher
-          profiles={profiles}
-          selectedProfile={selectedProfile}
-          onSelect={(profileId) => void selectProfile(profileId)}
-          onCreate={() => void handleCreateProfile()}
-        />
-        <NoteList
-          notes={visibleNotes}
-          profiles={profiles}
-          activeNoteId={activeNoteId}
-          onSelect={setActiveNoteId}
-          onCreate={() => void handleCreateNote()}
-          onMove={(noteId, profileId) => void handleMoveNote(noteId, profileId)}
-        />
-        <div className="sidebar-footer">
-          <span className="offline-indicator" aria-hidden="true" />
-          <span>Stored on this device</span>
-          <span className="footer-key">⌘</span>
-        </div>
-      </aside>
+  const saveWindowState = (operation: Promise<WindowState>) => {
+    void operation.then(setWindowState).catch((reason: unknown) => setError(String(reason)));
+  };
 
-      <main className="workspace" id="workspace">
-        <header className="topbar">
+  const handlePanelPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
+    if (windowState?.layout_mode !== "floating") return;
+    if (
+      (event.target as HTMLElement).closest("button, input, select, a, [contenteditable='true']")
+    ) {
+      return;
+    }
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const session = {
+      pointerId: event.pointerId,
+      pointerY: event.clientY,
+      windowX: 0,
+      windowY: 0,
+      pendingY: 0,
+      frameId: null,
+      ready: false,
+    };
+    dragSession.current = session;
+    void Promise.all([panelWindow.outerPosition(), panelWindow.scaleFactor()])
+      .then(([position, scaleFactor]) => {
+        if (dragSession.current !== session) return;
+        session.windowX = position.x / scaleFactor;
+        session.windowY = position.y / scaleFactor;
+        session.pendingY = session.windowY;
+        session.ready = true;
+      })
+      .catch((reason: unknown) => setError(String(reason)));
+  };
+
+  const handlePanelPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
+    const session = dragSession.current;
+    if (!session?.ready || session.pointerId !== event.pointerId) return;
+    session.pendingY = session.windowY + event.clientY - session.pointerY;
+    if (session.frameId !== null) return;
+    session.frameId = window.requestAnimationFrame(() => {
+      session.frameId = null;
+      if (dragSession.current !== session) return;
+      void panelWindow
+        .setPosition(new LogicalPosition(session.windowX, session.pendingY))
+        .catch((reason: unknown) => setError(String(reason)));
+    });
+  };
+
+  const handlePanelPointerUp = (event: ReactPointerEvent<HTMLElement>) => {
+    const session = dragSession.current;
+    if (session?.pointerId !== event.pointerId) return;
+    dragSession.current = null;
+    if (session.frameId !== null) {
+      window.cancelAnimationFrame(session.frameId);
+      if (session.ready) {
+        void panelWindow
+          .setPosition(new LogicalPosition(session.windowX, session.pendingY))
+          .catch((reason: unknown) => setError(String(reason)));
+      }
+    }
+  };
+
+  const startResizeDrag =
+    (direction: "East" | "North" | "South") => (event: ReactPointerEvent<HTMLButtonElement>) => {
+      event.preventDefault();
+      event.stopPropagation();
+      void panelWindow
+        .startResizeDragging(direction)
+        .catch((reason: unknown) => setError(String(reason)));
+    };
+
+  const resetWidth = () => {
+    setSizeMenuOpen(false);
+    saveWindowState(setWidthPreset("M"));
+  };
+
+  const handleTransitionEnd = (event: ReactTransitionEvent<HTMLDivElement>) => {
+    if (slidingOut && event.propertyName === "transform") {
+      void finishHidePanel().catch((reason: unknown) => setError(String(reason)));
+    }
+  };
+
+  return (
+    <div
+      className={`app-shell panel-app ${slidingOut ? "is-sliding-out" : ""}`}
+      style={shellStyle}
+      onTransitionEnd={handleTransitionEnd}
+    >
+      {showNotesList ? (
+        <aside className="sidebar">
+          <a className="brand" href="#workspace" aria-label="Daymark home">
+            <span className="brand-mark" aria-hidden="true">
+              d.
+            </span>
+            <span>daymark</span>
+            <span className="brand-beta">LOCAL</span>
+          </a>
+          <div className="panel-toolbar-controls">
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Open settings"
+              onClick={() => setSettingsOpen(true)}
+            >
+              ⚙
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Hide panel"
+              onClick={() => void hidePanel().catch((reason: unknown) => setError(String(reason)))}
+            >
+              ‹
+            </button>
+          </div>
+          <ProfileSwitcher
+            profiles={profiles}
+            selectedProfile={selectedProfile}
+            onSelect={(profileId) => void selectProfile(profileId)}
+            onCreate={() => void handleCreateProfile()}
+          />
+          <NoteList
+            notes={visibleNotes}
+            profiles={profiles}
+            activeNoteId={activeNoteId}
+            onSelect={(noteId) => {
+              setActiveNoteId(noteId);
+              setShowNotesList(false);
+            }}
+            onCreate={() => void handleCreateNote()}
+            onMove={(noteId, profileId) => void handleMoveNote(noteId, profileId)}
+          />
+          <div className="sidebar-footer">
+            <span className="offline-indicator" aria-hidden="true" />
+            <span>Stored on this device</span>
+            <span className="footer-key">⌘</span>
+          </div>
+        </aside>
+      ) : null}
+
+      <main className={`workspace ${showNotesList ? "workspace-hidden" : ""}`} id="workspace">
+        <header
+          className={`topbar ${windowState?.layout_mode === "floating" ? "is-draggable" : ""}`}
+          onPointerDown={handlePanelPointerDown}
+          onPointerMove={handlePanelPointerMove}
+          onPointerUp={handlePanelPointerUp}
+          onPointerCancel={handlePanelPointerUp}
+        >
+          <button
+            className="icon-button notes-back"
+            type="button"
+            aria-label="Show notes"
+            onClick={() => setShowNotesList(true)}
+          >
+            ‹
+          </button>
           <div className="breadcrumbs">
             <span>
               {selectedProfile === "all"
@@ -318,11 +535,46 @@ function App() {
             <span className="breadcrumb-current">{activeNote ? "Note" : "Workspace"}</span>
           </div>
           <div className="topbar-right">
-            <span className="saved-status">
-              <span aria-hidden="true">●</span> Saved locally
-            </span>
-            <button className="avatar-button" type="button" aria-label="Local profile">
-              A
+            <button
+              className="icon-button"
+              type="button"
+              aria-label="Panel size presets"
+              onClick={() => setSizeMenuOpen((open) => !open)}
+            >
+              ↔
+            </button>
+            {sizeMenuOpen ? (
+              <div className="size-menu" role="menu" aria-label="Panel width presets">
+                {(["S", "M", "L"] as const).map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setSizeMenuOpen(false);
+                      saveWindowState(setWidthPreset(preset));
+                    }}
+                  >
+                    {preset} <span>{{ S: 260, M: 340, L: 460 }[preset]} px</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Open settings"
+              onClick={() => setSettingsOpen(true)}
+            >
+              ⚙
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Hide panel"
+              onClick={() => void hidePanel().catch((reason: unknown) => setError(String(reason)))}
+            >
+              ‹
             </button>
           </div>
         </header>
@@ -386,8 +638,8 @@ function App() {
             <ChecklistEditor
               tasks={tasks}
               onChange={changeTask}
-              onAddTask={() => void handleCreateTask()}
-              onDeleteTask={(taskId) => void handleDeleteTask(taskId)}
+              onAddTask={addTask}
+              onDeleteTask={deleteTaskCallback}
               onBlurTask={commitTask}
               focusTaskId={focusTaskId}
               onTaskFocused={handleTaskFocused}
@@ -423,8 +675,51 @@ function App() {
           </section>
         )}
       </main>
+      {settingsOpen ? (
+        <div className="settings-overlay">
+          {windowState ? (
+            <WindowSettings
+              state={windowState}
+              monitors={monitors}
+              onClose={() => setSettingsOpen(false)}
+              onSave={saveWindowState}
+            />
+          ) : (
+            <div className="loading-state" role="status">
+              Loading panel settings…
+            </div>
+          )}
+        </div>
+      ) : null}
+      <button
+        className="resize-grip resize-east"
+        type="button"
+        aria-label="Resize panel width"
+        onPointerDown={startResizeDrag("East")}
+        onDoubleClick={resetWidth}
+      />
+      {windowState?.layout_mode === "floating" ? (
+        <>
+          <button
+            className="resize-grip resize-north"
+            type="button"
+            aria-label="Resize panel height"
+            onPointerDown={startResizeDrag("North")}
+          />
+          <button
+            className="resize-grip resize-south"
+            type="button"
+            aria-label="Resize panel height"
+            onPointerDown={startResizeDrag("South")}
+          />
+        </>
+      ) : null}
     </div>
   );
+}
+
+function App() {
+  return getCurrentWindow().label === "handle" ? <WindowHandle /> : <WorkspaceApp />;
 }
 
 export default App;

@@ -65,7 +65,10 @@ pub(crate) fn soft_delete_for_note(
 }
 
 #[tauri::command]
-pub fn list_tasks(database: State<'_, Database>, note_id: String) -> Result<Vec<Task>, AppError> {
+pub async fn list_tasks(
+    database: State<'_, Database>,
+    note_id: String,
+) -> Result<Vec<Task>, AppError> {
     let connection = database.lock()?;
     let mut statement = connection.prepare(
         "SELECT id, note_id, text, done, done_at, priority, position, updated_at, deleted_at
@@ -80,7 +83,7 @@ pub fn list_tasks(database: State<'_, Database>, note_id: String) -> Result<Vec<
 }
 
 #[tauri::command]
-pub fn create_task(
+pub async fn create_task(
     database: State<'_, Database>,
     note_id: String,
     text: String,
@@ -118,7 +121,7 @@ pub fn create_task(
 }
 
 #[tauri::command]
-pub fn update_task(
+pub async fn update_task(
     database: State<'_, Database>,
     task_id: String,
     text: String,
@@ -154,7 +157,7 @@ pub fn update_task(
 }
 
 #[tauri::command]
-pub fn delete_task(database: State<'_, Database>, task_id: String) -> Result<(), AppError> {
+pub async fn delete_task(database: State<'_, Database>, task_id: String) -> Result<(), AppError> {
     let mut connection = database.lock()?;
     let transaction = connection.transaction()?;
     let now = now_timestamp();
