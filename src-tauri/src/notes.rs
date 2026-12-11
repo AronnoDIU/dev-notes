@@ -1,0 +1,155 @@
+use rusqlite::{Row, params};
+use tauri::State;
+use uuid::Uuid;
+
+use crate::{
+    db::{AppError, Database, now_timestamp, record_sync_op},
+    models::Note,
+    tasks::soft_delete_for_note,
+};
+
+fn note_from_row(row: &Row<'_>) -> rusqlite::Result<Note> {
+    Ok(Note {
+        id: row.get(0)?,
+        profile_id: row.get(1)?,
+        title: row.get(2)?,
+        created_at: row.get(3)?,
+        updated_at: row.get(4)?,
+        deleted_at: row.get(5)?,
+    })
+}
+
+#[tauri::command]
+pub fn list_notes(
+    database: State<'_, Database>,
+    profile_id: Option<String>,
+) -> Result<Vec<Note>, AppError> {
+    let connection = database.lock()?;
+    let mut statement = connection.prepare(
+        "SELECT n.id, n.profile_id, n.title, n.created_at, n.updated_at, n.deleted_at
+         FROM notes n JOIN profiles p ON p.id = n.profile_id
+         WHERE n.deleted_at IS NULL AND p.deleted_at IS NULL AND (?1 IS NULL OR n.profile_id = ?1)
+         ORDER BY n.updated_at DESC, n.created_at DESC",
+    )?;
+    let notes = statement
+        .query_map([profile_id], note_from_row)?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(notes)
+}
+
+#[tauri::command]
+pub fn create_note(
+    database: State<'_, Database>,
+    profile_id: String,
+    title: String,
+) -> Result<Note, AppError> {
+    let mut connection = database.lock()?;
+    let transaction = connection.transaction()?;
+    let profile_exists: bool = transaction.query_row(
+        "SELECT EXISTS(SELECT 1 FROM profiles WHERE id = ?1 AND deleted_at IS NULL)",
+        [&profile_id],
+        |row| row.get(0),
+    )?;
+    if !profile_exists {
+        return Err(AppError::NotFound("profile"));
+    }
+    let now = now_timestamp();
+    let note = Note {
+        id: Uuid::now_v7().to_string(),
+        profile_id,
+        title,
+        created_at: now,
+        updated_at: now,
+        deleted_at: None,
+    };
+    transaction.execute(
+        "INSERT INTO notes (id, profile_id, title, created_at, updated_at, deleted_at) VALUES (?1, ?2, ?3, ?4, ?4, NULL)",
+        params![note.id, note.profile_id, note.title, now],
+    )?;
+    record_sync_op(&transaction, "note", &note.id, "create", &note, now)?;
+    transaction.commit()?;
+    Ok(note)
+}
+
+#[tauri::command]
+pub fn update_note(
+    database: State<'_, Database>,
+    note_id: String,
+    title: String,
+) -> Result<Note, AppError> {
+    let mut connection = database.lock()?;
+    let transaction = connection.transaction()?;
+    let now = now_timestamp();
+    let changed = transaction.execute(
+        "UPDATE notes SET title = ?1, updated_at = ?2 WHERE id = ?3 AND deleted_at IS NULL",
+        params![title, now, note_id],
+    )?;
+    if changed == 0 {
+        return Err(AppError::NotFound("note"));
+    }
+    let note = transaction.query_row(
+        "SELECT id, profile_id, title, created_at, updated_at, deleted_at FROM notes WHERE id = ?1",
+        [&note_id],
+        note_from_row,
+    )?;
+    record_sync_op(&transaction, "note", &note.id, "update", &note, now)?;
+    transaction.commit()?;
+    Ok(note)
+}
+
+#[tauri::command]
+pub fn move_note(
+    database: State<'_, Database>,
+    note_id: String,
+    profile_id: String,
+) -> Result<Note, AppError> {
+    let mut connection = database.lock()?;
+    let transaction = connection.transaction()?;
+    let profile_exists: bool = transaction.query_row(
+        "SELECT EXISTS(SELECT 1 FROM profiles WHERE id = ?1 AND deleted_at IS NULL)",
+        [&profile_id],
+        |row| row.get(0),
+    )?;
+    if !profile_exists {
+        return Err(AppError::NotFound("profile"));
+    }
+    let now = now_timestamp();
+    let changed = transaction.execute(
+        "UPDATE notes SET profile_id = ?1, updated_at = ?2 WHERE id = ?3 AND deleted_at IS NULL",
+        params![profile_id, now, note_id],
+    )?;
+    if changed == 0 {
+        return Err(AppError::NotFound("note"));
+    }
+    let note = transaction.query_row(
+        "SELECT id, profile_id, title, created_at, updated_at, deleted_at FROM notes WHERE id = ?1",
+        [&note_id],
+        note_from_row,
+    )?;
+    record_sync_op(&transaction, "note", &note.id, "update", &note, now)?;
+    transaction.commit()?;
+    Ok(note)
+}
+
+#[tauri::command]
+pub fn delete_note(database: State<'_, Database>, note_id: String) -> Result<(), AppError> {
+    let mut connection = database.lock()?;
+    let transaction = connection.transaction()?;
+    let now = now_timestamp();
+    soft_delete_for_note(&transaction, &note_id, now)?;
+    let changed = transaction.execute(
+        "UPDATE notes SET deleted_at = ?1, updated_at = ?1 WHERE id = ?2 AND deleted_at IS NULL",
+        params![now, note_id],
+    )?;
+    if changed == 0 {
+        return Err(AppError::NotFound("note"));
+    }
+    let note = transaction.query_row(
+        "SELECT id, profile_id, title, created_at, updated_at, deleted_at FROM notes WHERE id = ?1",
+        [&note_id],
+        note_from_row,
+    )?;
+    record_sync_op(&transaction, "note", &note.id, "delete", &note, now)?;
+    transaction.commit()?;
+    Ok(())
+}
