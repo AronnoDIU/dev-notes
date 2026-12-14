@@ -167,7 +167,7 @@ pub async fn search_tasks(
         });
     };
     run_blocking(app, move |database| {
-        let started = Instant::now();
+        let _started = Instant::now();
         let connection = database.lock()?;
         let results = search_connection(&connection, &sanitized, profile_id.as_deref())?;
         #[cfg(debug_assertions)]
@@ -175,7 +175,7 @@ pub async fn search_tasks(
             "DEV_PERF search.query chars={} results={} elapsed_us={}",
             query.chars().count(),
             results.len(),
-            started.elapsed().as_micros()
+            _started.elapsed().as_micros()
         );
         Ok(SearchResponse {
             request_id,
@@ -246,7 +246,7 @@ pub async fn list_all_view_notes(
 ) -> Result<Vec<AllViewNote>, String> {
     validate_filters(&filters).map_err(|error| error.to_string())?;
     run_blocking(app, move |database| {
-        let started = Instant::now();
+        let _started = Instant::now();
         let connection = database.lock()?;
         let (conditions, values) = filter_sql(&filters, None);
         let order = if filters.sort == "updated" {
@@ -285,7 +285,7 @@ pub async fn list_all_view_notes(
         eprintln!(
             "DEV_PERF all_view.notes count={} elapsed_us={}",
             notes.len(),
-            started.elapsed().as_micros()
+            _started.elapsed().as_micros()
         );
         Ok(notes)
     })
@@ -301,7 +301,7 @@ pub async fn list_all_view_tasks(
 ) -> Result<Vec<Task>, String> {
     validate_filters(&filters).map_err(|error| error.to_string())?;
     run_blocking(app, move |database| {
-        let started = Instant::now();
+        let _started = Instant::now();
         let connection = database.lock()?;
         let (conditions, values) = filter_sql(&filters, Some(&note_id));
         let order = if filters.sort == "updated" {
@@ -333,7 +333,7 @@ pub async fn list_all_view_tasks(
         eprintln!(
             "DEV_PERF all_view.tasks count={} elapsed_us={}",
             tasks.len(),
-            started.elapsed().as_micros()
+            _started.elapsed().as_micros()
         );
         Ok(tasks)
     })

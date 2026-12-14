@@ -2,6 +2,25 @@ import { useCallback, useEffect, useState } from "react";
 import { listNotes, listProfiles } from "../store/ipc";
 import type { Note, Profile } from "../store/types";
 
+let initialWorkspaceRequest: Promise<{ profiles: Profile[]; notes: Note[] }> | null = null;
+
+function loadInitialWorkspace() {
+  if (!initialWorkspaceRequest) {
+    const request = Promise.all([listProfiles(), listNotes(null)]).then(
+      ([profiles, notes]) => {
+        if (initialWorkspaceRequest === request) initialWorkspaceRequest = null;
+        return { profiles, notes };
+      },
+      (reason: unknown) => {
+        if (initialWorkspaceRequest === request) initialWorkspaceRequest = null;
+        throw reason;
+      },
+    );
+    initialWorkspaceRequest = request;
+  }
+  return initialWorkspaceRequest;
+}
+
 export function useWorkspace() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
@@ -36,8 +55,8 @@ export function useWorkspace() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([listProfiles(), listNotes(null)])
-      .then(([nextProfiles, nextNotes]) => {
+    loadInitialWorkspace()
+      .then(({ profiles: nextProfiles, notes: nextNotes }) => {
         if (!active) return;
         setProfiles(nextProfiles);
         setNotes(nextNotes);

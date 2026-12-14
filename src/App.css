@@ -129,9 +129,6 @@ a:focus-visible,
   text-align: left;
   font-size: 12px;
   cursor: pointer;
-  transition:
-    background-color 140ms ease,
-    color 140ms ease;
 }
 .profile-tab:hover,
 .profile-add:hover {
@@ -175,6 +172,7 @@ a:focus-visible,
   min-height: 0;
   margin-top: 34px;
   overflow-y: auto;
+  contain: layout paint;
 }
 .section-heading,
 .task-section-heading {
@@ -438,6 +436,15 @@ a:focus-visible,
   flex-direction: column;
   padding-top: 10px;
 }
+.task-list-viewport {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.task-list-spacer {
+  flex: none;
+  pointer-events: none;
+}
 .task-row {
   min-height: 54px;
   position: relative;
@@ -446,8 +453,6 @@ a:focus-visible,
   align-items: center;
   gap: 8px;
   border-bottom: 1px solid color-mix(in srgb, var(--line) 78%, transparent);
-  animation: task-appear 220ms ease both;
-  transition: background-color 150ms ease;
 }
 .task-row:hover {
   background: color-mix(in srgb, var(--surface) 48%, transparent);
@@ -464,10 +469,7 @@ a:focus-visible,
   color: #fff;
   font-size: 11px;
   cursor: pointer;
-  transition:
-    background-color 150ms ease,
-    border-color 150ms ease,
-    transform 150ms ease;
+  transition: transform 150ms ease;
 }
 .task-checkbox:hover {
   border-color: var(--accent);
@@ -485,6 +487,7 @@ a:focus-visible,
 }
 .task-text {
   min-width: 0;
+  contain: layout paint;
   outline: none;
   color: #44433f;
   font-size: 12px;
@@ -496,6 +499,19 @@ a:focus-visible,
 }
 .task-text p + p {
   display: none;
+}
+.task-text-preview {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: text;
+}
+.task-text-preview:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 2px;
 }
 .task-row.is-done .task-text {
   color: #aaa79f;
@@ -515,9 +531,6 @@ a:focus-visible,
   color: #aaa79f;
   font-size: 9px;
   cursor: pointer;
-  transition:
-    background-color 140ms ease,
-    color 140ms ease;
 }
 .priority-chip:hover {
   background: var(--soft);
@@ -623,7 +636,6 @@ a:focus-visible,
   border-radius: 8px;
   background: #fff7f5;
   color: #954d45;
-  box-shadow: 0 8px 24px #24232312;
   font-size: 11px;
 }
 .error-banner button {
@@ -697,9 +709,7 @@ a:focus-visible,
   color: #fff;
   font-size: 11px;
   cursor: pointer;
-  transition:
-    transform 140ms ease,
-    background-color 140ms ease;
+  transition: transform 140ms ease;
 }
 .primary-button:hover {
   transform: translateY(-1px);
@@ -720,16 +730,6 @@ a:focus-visible,
   border: 0;
 }
 
-@keyframes task-appear {
-  from {
-    opacity: 0.65;
-    transform: translateY(3px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
 @keyframes orbit-pulse {
   50% {
     transform: scale(0.88) rotate(12deg);
@@ -837,6 +837,7 @@ body {
   position: relative;
   display: block;
   overflow: hidden;
+  contain: layout paint;
   background: var(--canvas);
   transition: transform 280ms cubic-bezier(0.2, 0.75, 0.25, 1);
 }
@@ -848,6 +849,7 @@ body {
   height: 100vh;
   min-height: 0;
   position: relative;
+  contain: layout paint;
   padding: 14px 12px 10px;
   border: 0;
 }
@@ -861,6 +863,7 @@ body {
   width: 100%;
   height: 100vh;
   min-height: 0;
+  contain: layout;
   overflow-x: hidden;
   overflow-y: auto;
 }
@@ -1128,9 +1131,7 @@ body {
   opacity: 0.58;
   font-size: 22px;
   cursor: pointer;
-  transition:
-    opacity 140ms ease,
-    background-color 140ms ease;
+  transition: opacity 140ms ease;
 }
 .window-handle-button:hover,
 .window-handle-button:focus-visible {
@@ -1259,7 +1260,7 @@ body.handle-window #root {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
-  box-shadow: 0 8px 26px rgb(25 24 22 / 18%);
+  box-shadow: 0 2px 6px rgb(25 24 22 / 10%);
 }
 .spell-context-menu button {
   min-height: 29px;

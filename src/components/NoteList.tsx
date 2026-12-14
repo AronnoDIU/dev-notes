@@ -1,5 +1,6 @@
-import type { CSSProperties } from "react";
+import { memo, type CSSProperties } from "react";
 import type { Note, Profile } from "../store/types";
+import { PerfProfiler } from "../editor/PerfProfiler";
 
 interface NoteListProps {
   notes: Note[];
@@ -10,7 +11,62 @@ interface NoteListProps {
   onMove: (noteId: string, profileId: string) => void;
 }
 
-export function NoteList({
+interface NoteListItemProps {
+  note: Note;
+  profile: Profile | undefined;
+  active: boolean;
+  profiles: Profile[];
+  onSelect: (noteId: string) => void;
+  onMove: (noteId: string, profileId: string) => void;
+}
+
+const NoteListItem = memo(function NoteListItem({
+  note,
+  profile,
+  active,
+  profiles,
+  onSelect,
+  onMove,
+}: NoteListItemProps) {
+  const style = { "--note-accent": profile?.color ?? "#7968f5" } as CSSProperties;
+  return (
+    <li className="note-list-item">
+      <button
+        className={`note-select ${active ? "is-active" : ""}`}
+        type="button"
+        onClick={() => onSelect(note.id)}
+        aria-current={active ? "page" : undefined}
+        style={style}
+      >
+        <span className="profile-dot" role="img" aria-label={profile?.name ?? "Profile"} />
+        <span className="note-list-title">{note.title || "Untitled note"}</span>
+        <span className="note-date">
+          {new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(
+            new Date(note.created_at * 1000),
+          )}
+        </span>
+      </button>
+      <label className="sr-only" htmlFor={`move-${note.id}`}>
+        Move note to profile
+      </label>
+      <select
+        id={`move-${note.id}`}
+        className="note-move-select"
+        value={note.profile_id}
+        aria-label={`Move ${note.title || "untitled note"} to profile`}
+        onChange={(event) => onMove(note.id, event.currentTarget.value)}
+      >
+        {profiles.map((item) => (
+          <option key={item.id} value={item.id}>
+            {item.name}
+          </option>
+        ))}
+      </select>
+    </li>
+  );
+});
+
+export const NoteList = memo(function NoteList({
   notes,
   profiles,
   activeNoteId,
@@ -21,7 +77,8 @@ export function NoteList({
   const profilesById = new Map(profiles.map((profile) => [profile.id, profile]));
 
   return (
-    <section className="note-list" aria-label="Notes">
+    <PerfProfiler id="note-list">
+      <section className="note-list" aria-label="Notes">
       <div className="section-heading">
         <span>YOUR NOTES</span>
         <button
@@ -38,51 +95,20 @@ export function NoteList({
         <p className="empty-list">Nothing here yet. Start with a new note.</p>
       ) : (
         <ul>
-          {notes.map((note) => {
-            const profile = profilesById.get(note.profile_id);
-            const style = { "--note-accent": profile?.color ?? "#7968f5" } as CSSProperties;
-            return (
-              <li className="note-list-item" key={note.id}>
-                <button
-                  className={`note-select ${activeNoteId === note.id ? "is-active" : ""}`}
-                  type="button"
-                  onClick={() => onSelect(note.id)}
-                  aria-current={activeNoteId === note.id ? "page" : undefined}
-                  style={style}
-                >
-                  <span
-                    className="profile-dot"
-                    role="img"
-                    aria-label={profile?.name ?? "Profile"}
-                  />
-                  <span className="note-list-title">{note.title || "Untitled note"}</span>
-                  <span className="note-date">
-                    {new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(
-                      new Date(note.created_at * 1000),
-                    )}
-                  </span>
-                </button>
-                <label className="sr-only" htmlFor={`move-${note.id}`}>
-                  Move note to profile
-                </label>
-                <select
-                  id={`move-${note.id}`}
-                  className="note-move-select"
-                  value={note.profile_id}
-                  aria-label={`Move ${note.title || "untitled note"} to profile`}
-                  onChange={(event) => onMove(note.id, event.currentTarget.value)}
-                >
-                  {profiles.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </select>
-              </li>
-            );
-          })}
+          {notes.map((note) => (
+            <NoteListItem
+              key={note.id}
+              note={note}
+              profile={profilesById.get(note.profile_id)}
+              active={activeNoteId === note.id}
+              profiles={profiles}
+              onSelect={onSelect}
+              onMove={onMove}
+            />
+          ))}
         </ul>
       )}
-    </section>
+      </section>
+    </PerfProfiler>
   );
-}
+});

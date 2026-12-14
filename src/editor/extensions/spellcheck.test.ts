@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import { Schema } from "@tiptap/pm/model";
 import { EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
-import { mapSpellDecorations, spellTokensInCurrentParagraph } from "./spellcheck";
+import {
+  affectedParagraphRanges,
+  mapSpellDecorations,
+  spellTokensInCurrentParagraph,
+} from "./spellcheck";
 
 const schema = new Schema({
   nodes: {
@@ -23,6 +27,19 @@ describe("spellcheck decorations", () => {
 
     const mapped = mapSpellDecorations(decorations, transaction);
     expect(mapped.find().map(({ from, to }) => [from, to])).toEqual([[1, 7]]);
+  });
+
+  it("identifies only the paragraph changed by a transaction", () => {
+    const doc = schema.node("doc", null, [
+      schema.node("paragraph", null, schema.text("first paragraph")),
+      schema.node("paragraph", null, schema.text("untouched paragraph")),
+    ]);
+    const state = EditorState.create({ schema, doc });
+    const transaction = state.tr.insertText("x", 3);
+
+    expect(affectedParagraphRanges(transaction, state, state.apply(transaction))).toEqual([
+      { from: 1, to: 17 },
+    ]);
   });
 
   it("returns absolute paragraph text offsets for spellcheck ranges", () => {

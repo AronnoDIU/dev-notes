@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -17,6 +18,9 @@ import { ShortcutHelp } from "./components/ShortcutHelp";
 import { WindowHandle } from "./components/WindowHandle";
 import { WindowSettings } from "./components/WindowSettings";
 import { SearchOverlay } from "./search/SearchOverlay";
+import { PerfProfiler } from "./editor/PerfProfiler";
+import { suggestionEngine } from "./editor/suggestionEngine";
+import { TaskEditorStore } from "./editor/taskEditorStore";
 import { useWorkspace } from "./hooks/useWorkspace";
 import {
   createNote,
@@ -26,12 +30,14 @@ import {
   deleteTask,
   getAllViewFilters,
   getProfilePendingHighCounts,
+  getSuggestionIndexSnapshot,
   getSpellSettings,
   getSuggestionSettings,
   listAllViewNotes,
   listAllViewTasks,
   listTasks,
   moveNote,
+  reportDevPerf,
   rebuildSuggestionIndex,
   saveAllViewFilters,
   saveSpellSettings,
@@ -61,12 +67,26 @@ import {
 import "./App.css";
 
 const profileColors = ["#7968f5", "#e17d54", "#358e80", "#c55d91", "#6687ca"];
+const performanceDiagnosticsEnabled =
+  import.meta.env.DEV || import.meta.env.VITE_DEV_PERF === "1";
+
+declare global {
+  interface Window {
+    __DEV_PERF_APP__?: { runSettingsBenchmark: (preservePrevious?: boolean) => void };
+  }
+}
 
 function formatNoteTitle(): string {
   return new Intl.DateTimeFormat(undefined, {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(new Date());
+}
+
+function relayDevPerf(message: unknown) {
+  if (!performanceDiagnosticsEnabled || import.meta.env.VITE_DEV_PERF !== "1") return;
+  void reportDevPerf(JSON.stringify(message))
+    .catch((reason: unknown) => console.warn("[DEV_PERF] report relay failed", String(reason)));
 }
 
 function WorkspaceApp() {
@@ -84,6 +104,7 @@ function WorkspaceApp() {
     refreshProfiles,
   } = useWorkspace();
   const panelWindow = useMemo(() => getCurrentWindow(), []);
+  const taskEditorStore = useMemo(() => new TaskEditorStore(), []);
   const [windowState, setWindowState] = useState<WindowState | null>(null);
   const [monitors, setMonitors] = useState<MonitorInfo[]>([]);
   const [showNotesList, setShowNotesList] = useState(true);
@@ -105,6 +126,7 @@ function WorkspaceApp() {
     language: "en_US",
   });
   const [pendingHighCounts, setPendingHighCounts] = useState<Record<string, number>>({});
+  const [suggestionIndexVersion, setSuggestionIndexVersion] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
   const [pendingSearchHit, setPendingSearchHit] = useState<SearchHit | null>(null);
@@ -122,11 +144,54 @@ function WorkspaceApp() {
   } | null>(null);
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const tasksRef = useRef<Task[]>([]);
+  const updateTasks = useCallback((updater: Task[] | ((previous: Task[]) => Task[])) => {
+    const next = typeof updater === "function" ? updater(tasksRef.current) : updater;
+    tasksRef.current = next;
+    setTasks(next);
+  }, []);
   const [focusTaskId, setFocusTaskId] = useState<string | null>(null);
   const pendingSaves = useRef(new Map<string, number>());
+  const filtersInitialized = useRef(false);
+  const persistedTaskText = useRef(new Map<string, string>());
+  const persistedNoteTitle = useRef(new Map<string, string>());
+  const suggestionIndexLoad = useRef<ReturnType<typeof getSuggestionIndexSnapshot> | null>(null);
+  const initialSettingsLoad = useRef<
+    Promise<[AllViewFilters, SuggestionSettings, SpellSettings]> | null
+  >(null);
+  const initialWindowLoad = useRef<Promise<[WindowState, MonitorInfo[]]> | null>(null);
+  const suggestionIndexReady = useRef(false);
+  const performanceFixtureSeeded = useRef(false);
+  const performanceBenchmarkStarted = useRef(false);
+
+  useLayoutEffect(() => {
+    taskEditorStore.updateSettings(suggestionSettings, spellSettings, suggestionIndexVersion);
+  }, [taskEditorStore, suggestionIndexVersion, suggestionSettings, spellSettings]);
+
+  useEffect(() => {
+    if (!performanceDiagnosticsEnabled || !window.__DEV_PERF__) return;
+    const perf = window.__DEV_PERF__;
+    const dump = perf.dump;
+    perf.dump = () => {
+      const serialized = dump();
+      void reportDevPerf(serialized).catch((reason: unknown) => {
+        console.warn("[DEV_PERF] report relay failed", String(reason));
+      });
+      return serialized;
+    };
+    return () => {
+      if (window.__DEV_PERF__) window.__DEV_PERF__.dump = dump;
+    };
+  }, [panelWindow]);
+
   const activeNote = notes.find((note) => note.id === activeNoteId) ?? null;
-  const visibleNotes =
-    selectedProfile === "all" ? notes : notes.filter((note) => note.profile_id === selectedProfile);
+  const visibleNotes = useMemo(
+    () =>
+      selectedProfile === "all"
+        ? notes
+        : notes.filter((note) => note.profile_id === selectedProfile),
+    [notes, selectedProfile],
+  );
   const profileByNoteId = useMemo(
     () => new Map(notes.map((note) => [note.id, note.profile_id])),
     [notes],
@@ -143,6 +208,8 @@ function WorkspaceApp() {
         : sortTasks(items),
     [allViewFilters, profileByNoteId, selectedProfile],
   );
+  const taskSortModeRef = useRef(selectedProfile === "all" ? allViewFilters.sort : "priority");
+  taskSortModeRef.current = selectedProfile === "all" ? allViewFilters.sort : "priority";
 
   const refreshPendingHighCounts = useCallback(async () => {
     try {
@@ -165,7 +232,13 @@ function WorkspaceApp() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([getAllViewFilters(), getSuggestionSettings(), getSpellSettings()])
+    initialSettingsLoad.current ??= Promise.all([
+      getAllViewFilters(),
+      getSuggestionSettings(),
+      getSpellSettings(),
+    ]);
+    const request = initialSettingsLoad.current;
+    void request
       .then(([filters, suggestions, spell]) => {
         if (!active) return;
         filtersLoaded.current = true;
@@ -175,6 +248,7 @@ function WorkspaceApp() {
       })
       .catch((reason: unknown) => {
         if (active) setError(String(reason));
+        if (initialSettingsLoad.current === request) initialSettingsLoad.current = null;
       });
     return () => {
       active = false;
@@ -182,7 +256,46 @@ function WorkspaceApp() {
   }, [setError]);
 
   useEffect(() => {
+    let active = true;
+    suggestionIndexLoad.current ??= getSuggestionIndexSnapshot();
+    void suggestionIndexLoad.current
+      .then((snapshot) => {
+        if (!active) return;
+        suggestionEngine.load(snapshot);
+        suggestionIndexReady.current = true;
+        setSuggestionIndexVersion((version) => version + 1);
+        if (import.meta.env.DEV) {
+          console.info("[DEV_PERF] suggestion index loaded", {
+            terms: snapshot.terms.length,
+            bigrams: snapshot.bigrams.length,
+            probe: suggestionEngine.suggest("de", "workflow", 0).suggestion,
+          });
+        }
+      })
+      .catch((reason: unknown) => {
+        if (active && import.meta.env.DEV) {
+          console.warn("[DEV_PERF] suggestion index snapshot failed", String(reason));
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    for (const note of notes) {
+      if (!persistedNoteTitle.current.has(note.id)) {
+        persistedNoteTitle.current.set(note.id, note.title);
+      }
+    }
+  }, [notes]);
+
+  useEffect(() => {
     if (!filtersLoaded.current) return;
+    if (!filtersInitialized.current) {
+      filtersInitialized.current = true;
+      return;
+    }
     const timer = window.setTimeout(() => {
       void saveAllViewFilters(allViewFilters).catch((reason: unknown) => setError(String(reason)));
     }, 250);
@@ -219,8 +332,111 @@ function WorkspaceApp() {
   }, [allViewFilters, refreshNotes, selectedProfile, setError, setNotes]);
 
   useEffect(() => {
+    if (performanceDiagnosticsEnabled && import.meta.env.VITE_DEV_PERF_FIXTURE === "500") {
+      relayDevPerf({
+        event: "fixture-effect",
+        profiles: profiles.length,
+        run: import.meta.env.VITE_DEV_PERF_RUN ?? null,
+      });
+    }
+    if (
+      !performanceDiagnosticsEnabled ||
+      import.meta.env.VITE_DEV_PERF_FIXTURE !== "500" ||
+      profiles.length === 0 ||
+      performanceFixtureSeeded.current
+    ) {
+      return;
+    }
+    performanceFixtureSeeded.current = true;
     let active = true;
-    Promise.all([getWindowState(), getMonitors()])
+    const seedFixture = async () => {
+      try {
+        const profile = profiles.find((item) => item.is_default) ?? profiles[0];
+        relayDevPerf({ event: "fixture-start", profileId: profile.id });
+        if (initialSettingsLoad.current) await initialSettingsLoad.current;
+        const [performanceSuggestionSettings, performanceSpellSettings] = await Promise.all([
+          saveSuggestionSettings({ enabled: true, minimum_prefix_length: 2 }),
+          saveSpellSettings({ enabled: true, language: "en_US" }),
+        ]);
+        if (!active) return;
+        setSuggestionSettings(performanceSuggestionSettings);
+        setSpellSettings(performanceSpellSettings);
+        const currentNotes = await refreshNotes(profile.id);
+        if (!active) return;
+        const note =
+          currentNotes.find((item) => item.title === "Performance fixture (500 tasks)") ??
+          (await createNote(profile.id, "Performance fixture (500 tasks)"));
+        let currentTasks = await listTasks(note.id);
+        if (!active) return;
+        for (let start = currentTasks.length; start < 500; start += 100) {
+          const count = Math.min(100, 500 - start);
+          await Promise.all(
+            Array.from({ length: count }, (_, offset) =>
+              createTask(
+                note.id,
+                `Task ${start + offset + 1} review design notes and check the developer workflow`,
+                start + offset,
+                0,
+              ),
+            ),
+          );
+          if (!active) return;
+        }
+        currentTasks = await listTasks(note.id);
+        if (!active) return;
+        relayDevPerf({ event: "fixture-tasks-ready", count: currentTasks.length });
+        const nextNotes = await refreshNotes(profile.id);
+        const snapshot = await getSuggestionIndexSnapshot();
+        if (!active) return;
+        for (const task of currentTasks) persistedTaskText.current.set(task.id, task.text);
+        persistedNoteTitle.current.set(note.id, note.title);
+        suggestionEngine.load(snapshot);
+        suggestionIndexReady.current = true;
+        suggestionIndexLoad.current = Promise.resolve(snapshot);
+        setSuggestionIndexVersion((version) => version + 1);
+        updateTasks(currentTasks);
+        setNotes(nextNotes);
+        setSelectedProfile(profile.id);
+        setActiveNoteId(note.id);
+        setFocusTaskId(currentTasks[0]?.id ?? null);
+        setSettingsOpen(false);
+        setShowNotesList(false);
+        window.setTimeout(() => {
+          if (!active) return;
+          relayDevPerf({
+            event: "fixture-dom",
+            rows: document.querySelectorAll(".task-row").length,
+            editors: document.querySelectorAll(".ProseMirror").length,
+            controllerReady: Boolean(window.__DEV_PERF_EDITOR__),
+            activeElement: (document.activeElement as HTMLElement | null)?.className ?? null,
+          });
+        }, 250);
+        relayDevPerf({
+          event: "fixture-ready",
+          tasks: currentTasks.length,
+          terms: snapshot.terms.length,
+          bigrams: snapshot.bigrams.length,
+        });
+        if (performanceDiagnosticsEnabled) console.info("[DEV_PERF] seeded 500-task fixture");
+      } catch (reason) {
+        if (active) {
+          relayDevPerf({ event: "fixture-error", error: String(reason) });
+          setError(String(reason));
+        }
+      }
+    };
+    void seedFixture();
+    return () => {
+      active = false;
+      performanceFixtureSeeded.current = false;
+    };
+  }, [profiles, refreshNotes, setError, setNotes, setSelectedProfile, updateTasks]);
+
+  useEffect(() => {
+    let active = true;
+    initialWindowLoad.current ??= Promise.all([getWindowState(), getMonitors()]);
+    const request = initialWindowLoad.current;
+    void request
       .then(([nextState, nextMonitors]) => {
         if (!active) return;
         setWindowState(nextState);
@@ -228,6 +444,7 @@ function WorkspaceApp() {
       })
       .catch((reason: unknown) => {
         if (active) setError(String(reason));
+        if (initialWindowLoad.current === request) initialWindowLoad.current = null;
       });
     return () => {
       active = false;
@@ -247,6 +464,7 @@ function WorkspaceApp() {
         }),
         panelWindow.listen("panel-slide-in", () => setSlidingOut(false)),
         panelWindow.listen("open-settings", () => {
+          window.__DEV_PERF__?.sample("settings-open");
           setSettingsOpen(true);
           setShowNotesList(false);
         }),
@@ -269,7 +487,7 @@ function WorkspaceApp() {
 
   useEffect(() => {
     if (!activeNoteId) {
-      setTasks([]);
+      updateTasks([]);
       return;
     }
     let active = true;
@@ -279,7 +497,13 @@ function WorkspaceApp() {
         : listTasks(activeNoteId);
     operation
       .then((nextTasks) => {
-        if (active) setTasks(selectedProfile === "all" ? nextTasks : sortTasks(nextTasks));
+        if (!active) return;
+        for (const task of nextTasks) {
+          if (!persistedTaskText.current.has(task.id)) {
+            persistedTaskText.current.set(task.id, task.text);
+          }
+        }
+        updateTasks(selectedProfile === "all" ? nextTasks : sortTasks(nextTasks));
       })
       .catch((reason: unknown) => {
         if (active) setError(String(reason));
@@ -287,22 +511,48 @@ function WorkspaceApp() {
     return () => {
       active = false;
     };
-  }, [activeNoteId, allViewFilters, selectedProfile, setError]);
+  }, [activeNoteId, allViewFilters, selectedProfile, setError, updateTasks]);
 
   const persistTask = useCallback(
     async (task: Task) => {
       try {
+        const previousText = persistedTaskText.current.get(task.id) ?? task.text;
         const savedTask = await updateTask(task);
-        setTasks((previous) =>
-          orderTaskList(previous.map((item) => (item.id === savedTask.id ? savedTask : item))),
-        );
+        persistedTaskText.current.set(savedTask.id, savedTask.text);
+        if (suggestionIndexReady.current) {
+          suggestionEngine.replaceDocument(
+            `task:${savedTask.id}`,
+            previousText,
+            savedTask.text,
+            savedTask.updated_at,
+          );
+        }
+        const currentTasks = tasksRef.current;
+        if (currentTasks.some((item) => item.id === savedTask.id)) {
+          const nextTasks = orderTaskList(
+            currentTasks.map((item) => {
+              if (item.id !== savedTask.id) return item;
+              const nextTask = { ...savedTask };
+              if (item.text !== task.text) nextTask.text = item.text;
+              if (item.done !== task.done) {
+                nextTask.done = item.done;
+                nextTask.done_at = item.done_at;
+              }
+              if (item.priority !== task.priority) nextTask.priority = item.priority;
+              if (item.position !== task.position) nextTask.position = item.position;
+              return nextTask;
+            }),
+          );
+          tasksRef.current = nextTasks;
+          if (taskSortModeRef.current === "updated") updateTasks(nextTasks);
+        }
         return true;
       } catch (reason) {
         setError(String(reason));
         return false;
       }
     },
-    [orderTaskList, setError, setTasks],
+    [orderTaskList, setError, updateTasks],
   );
 
   const scheduleTaskSave = useCallback(
@@ -324,12 +574,14 @@ function WorkspaceApp() {
 
   const changeTask = useCallback(
     (taskId: string, patch: Partial<Task>, persistNow = false) => {
-      const current = tasks.find((task) => task.id === taskId);
+      const current = tasksRef.current.find((task) => task.id === taskId);
       if (!current) return;
       const updated = { ...current, ...patch };
-      setTasks((previous) =>
-        orderTaskList(previous.map((task) => (task.id === taskId ? updated : task))),
+      const nextTasks = orderTaskList(
+        tasksRef.current.map((task) => (task.id === taskId ? updated : task)),
       );
+      if (Object.keys(patch).length === 1 && "text" in patch) tasksRef.current = nextTasks;
+      else updateTasks(nextTasks);
       const timer = pendingSaves.current.get(taskId);
       if (timer !== undefined) {
         window.clearTimeout(timer);
@@ -342,7 +594,7 @@ function WorkspaceApp() {
         });
       } else scheduleTaskSave(updated, refreshCounts);
     },
-    [orderTaskList, persistTask, refreshPendingHighCounts, scheduleTaskSave, tasks],
+    [orderTaskList, persistTask, refreshPendingHighCounts, scheduleTaskSave, updateTasks],
   );
 
   const selectProfile = useCallback(
@@ -366,6 +618,7 @@ function WorkspaceApp() {
         createNoteAction.current();
       } else if (action === "openSettings") {
         event.preventDefault();
+        window.__DEV_PERF__?.sample("settings-open");
         setSettingsOpen(true);
       } else if (action === "openHelp" && (event.key !== "?" || !isTypingTarget(event.target))) {
         event.preventDefault();
@@ -404,7 +657,12 @@ function WorkspaceApp() {
       const note = await createNote(profile.id, formatNoteTitle());
       const firstTask = await createTask(note.id, "", 0);
       const nextNotes = await refreshVisibleNotes(selectedProfile === "all" ? "all" : profile.id);
-      setTasks([firstTask]);
+      persistedTaskText.current.set(firstTask.id, firstTask.text);
+      persistedNoteTitle.current.set(note.id, note.title);
+      updateTasks([firstTask]);
+      if (suggestionIndexReady.current) {
+        suggestionEngine.replaceDocument(`note:${note.id}`, "", note.title, note.updated_at);
+      }
       setActiveNoteId(note.id);
       setFocusTaskId(firstTask.id);
       setShowNotesList(false);
@@ -413,7 +671,7 @@ function WorkspaceApp() {
     } catch (reason) {
       setError(String(reason));
     }
-  }, [profiles, refreshVisibleNotes, selectedProfile, setError, setNotes]);
+  }, [profiles, refreshVisibleNotes, selectedProfile, setError, setNotes, updateTasks]);
 
   createNoteAction.current = () => {
     void handleCreateNote();
@@ -422,9 +680,12 @@ function WorkspaceApp() {
   const handleCreateTask = useCallback(
     async (afterTaskId?: string) => {
       if (!activeNoteId) return;
-      const currentTask = afterTaskId ? tasks.find((task) => task.id === afterTaskId) : undefined;
+      const currentTasks = tasksRef.current;
+      const currentTask = afterTaskId
+        ? currentTasks.find((task) => task.id === afterTaskId)
+        : undefined;
       const peerTasks = currentTask
-        ? tasks
+        ? currentTasks
             .filter(
               (task) => task.priority === currentTask.priority && task.done === currentTask.done,
             )
@@ -432,17 +693,39 @@ function WorkspaceApp() {
         : [];
       const position = currentTask
         ? currentTask.position + 1
-        : Math.max(-1, ...tasks.map((task) => task.position)) + 1;
+        : Math.max(-1, ...currentTasks.map((task) => task.position)) + 1;
       const displaced = peerTasks.filter((task) => task.position >= position);
       try {
         const task = await createTask(activeNoteId, "", position, currentTask?.priority ?? 0);
-        const shiftedPositions = new Map(displaced.map((item) => [item.id, item.position + 1]));
-        if (displaced.length > 0) {
-          await Promise.all(
-            displaced.map((item) => updateTask({ ...item, position: item.position + 1 })),
+        persistedTaskText.current.set(task.id, task.text);
+        if (suggestionIndexReady.current) {
+          suggestionEngine.replaceDocument(
+            `task:${task.id}`,
+            "",
+            task.text,
+            task.updated_at,
           );
         }
-        setTasks((previous) =>
+        const shiftedPositions = new Map(displaced.map((item) => [item.id, item.position + 1]));
+        if (displaced.length > 0) {
+          const shiftedTasks = await Promise.all(
+            displaced.map((item) => updateTask({ ...item, position: item.position + 1 })),
+          );
+          if (suggestionIndexReady.current) {
+            const previousById = new Map(displaced.map((item) => [item.id, item]));
+            for (const shiftedTask of shiftedTasks) {
+              const previous = previousById.get(shiftedTask.id);
+              if (!previous) continue;
+              suggestionEngine.replaceDocument(
+                `task:${shiftedTask.id}`,
+                previous.text,
+                shiftedTask.text,
+                shiftedTask.updated_at,
+              );
+            }
+          }
+        }
+        updateTasks((previous) =>
           orderTaskList([
             ...previous.map((item) => {
               const nextPosition = shiftedPositions.get(item.id);
@@ -457,7 +740,7 @@ function WorkspaceApp() {
         setError(String(reason));
       }
     },
-    [activeNoteId, orderTaskList, refreshPendingHighCounts, setError, tasks],
+    [activeNoteId, orderTaskList, refreshPendingHighCounts, setError, updateTasks],
   );
 
   const handleDeleteTask = useCallback(
@@ -465,20 +748,43 @@ function WorkspaceApp() {
       const timer = pendingSaves.current.get(taskId);
       if (timer !== undefined) window.clearTimeout(timer);
       pendingSaves.current.delete(taskId);
+      const previousText =
+        persistedTaskText.current.get(taskId) ??
+        tasksRef.current.find((task) => task.id === taskId)?.text ??
+        "";
       try {
         await deleteTask(taskId);
-        setTasks((previous) => previous.filter((task) => task.id !== taskId));
+        persistedTaskText.current.delete(taskId);
+        if (suggestionIndexReady.current) {
+          suggestionEngine.replaceDocument(
+            `task:${taskId}`,
+            previousText,
+            "",
+            Math.floor(Date.now() / 1000),
+          );
+        }
+        updateTasks((previous) => previous.filter((task) => task.id !== taskId));
         void refreshPendingHighCounts();
       } catch (reason) {
         setError(String(reason));
       }
     },
-    [refreshPendingHighCounts, setError],
+    [refreshPendingHighCounts, setError, updateTasks],
   );
 
   const handleTaskFocused = useCallback((taskId: string) => {
     setFocusTaskId((current) => (current === taskId ? null : current));
   }, []);
+
+  const handleProfileSelect = useCallback(
+    (profileId: string) => void selectProfile(profileId),
+    [selectProfile],
+  );
+  const handleNoteSelect = useCallback((noteId: string) => {
+    setActiveNoteId(noteId);
+    setShowNotesList(false);
+  }, []);
+  const handleNoteCreate = useCallback(() => void handleCreateNote(), [handleCreateNote]);
 
   const addTask = useCallback(
     (taskId?: string) => {
@@ -496,9 +802,10 @@ function WorkspaceApp() {
 
   const handleMoveTask = useCallback(
     (taskId: string, direction: "up" | "down") => {
-      const task = tasks.find((item) => item.id === taskId);
+      const currentTasks = tasksRef.current;
+      const task = currentTasks.find((item) => item.id === taskId);
       if (!task) return;
-      const group = orderTaskList(tasks).filter(
+      const group = orderTaskList(currentTasks).filter(
         (item) => item.priority === task.priority && item.done === task.done,
       );
       const index = group.findIndex((item) => item.id === taskId);
@@ -508,7 +815,7 @@ function WorkspaceApp() {
         [task.id, target.position],
         [target.id, task.position],
       ]);
-      setTasks((previous) =>
+      updateTasks((previous) =>
         orderTaskList(
           previous.map((item) => {
             const position = next.get(item.id);
@@ -521,13 +828,40 @@ function WorkspaceApp() {
       void Promise.all([updateTask(movedTask), updateTask(swappedTask)])
         .then((savedTasks) => {
           const savedById = new Map(savedTasks.map((savedTask) => [savedTask.id, savedTask]));
-          setTasks((previous) =>
-            orderTaskList(previous.map((item) => savedById.get(item.id) ?? item)),
+          const submittedById = new Map([
+            [movedTask.id, movedTask],
+            [swappedTask.id, swappedTask],
+          ]);
+          if (suggestionIndexReady.current) {
+            for (const savedTask of savedTasks) {
+              const submittedTask = submittedById.get(savedTask.id);
+              if (!submittedTask) continue;
+              suggestionEngine.replaceDocument(
+                `task:${savedTask.id}`,
+                submittedTask.text,
+                savedTask.text,
+                savedTask.updated_at,
+              );
+            }
+          }
+          updateTasks((previous) =>
+            orderTaskList(
+              previous.map((item) => {
+                const saved = savedById.get(item.id);
+                const submitted = submittedById.get(item.id);
+                if (!saved || !submitted) return item;
+                return {
+                  ...saved,
+                  text: item.text === submitted.text ? saved.text : item.text,
+                  position: item.position === submitted.position ? saved.position : item.position,
+                };
+              }),
+            ),
           );
         })
         .catch((reason: unknown) => setError(String(reason)));
     },
-    [orderTaskList, setError, tasks],
+    [orderTaskList, setError, updateTasks],
   );
 
   const handleMoveNote = useCallback(
@@ -564,6 +898,12 @@ function WorkspaceApp() {
     }
   }, [profiles, refreshProfiles, selectProfile, setError, setProfiles]);
 
+  const handleProfileCreate = useCallback(() => void handleCreateProfile(), [handleCreateProfile]);
+  const handleNoteMove = useCallback(
+    (noteId: string, profileId: string) => void handleMoveNote(noteId, profileId),
+    [handleMoveNote],
+  );
+
   const handleTitleChange = (title: string) => {
     if (!activeNoteId) return;
     setNotes((previous) =>
@@ -573,8 +913,18 @@ function WorkspaceApp() {
 
   const handleTitleBlur = async (title: string) => {
     if (!activeNoteId) return;
+    const previousTitle = persistedNoteTitle.current.get(activeNoteId) ?? title;
     try {
       const savedNote = await updateNote(activeNoteId, title);
+      persistedNoteTitle.current.set(activeNoteId, savedNote.title);
+      if (suggestionIndexReady.current) {
+        suggestionEngine.replaceDocument(
+          `note:${activeNoteId}`,
+          previousTitle,
+          savedNote.title,
+          savedNote.updated_at,
+        );
+      }
       setNotes((previous) => previous.map((note) => (note.id === activeNoteId ? savedNote : note)));
     } catch (reason) {
       setError(String(reason));
@@ -595,6 +945,7 @@ function WorkspaceApp() {
 
   const handleSaveSuggestionSettings = useCallback(
     async (settings: SuggestionSettings) => {
+      window.__DEV_PERF__?.sample("settings-change");
       try {
         setSuggestionSettings(await saveSuggestionSettings(settings));
       } catch (reason) {
@@ -606,6 +957,7 @@ function WorkspaceApp() {
 
   const handleSaveSpellSettings = useCallback(
     async (settings: SpellSettings) => {
+      window.__DEV_PERF__?.sample("settings-change");
       try {
         setSpellSettings(await saveSpellSettings(settings));
       } catch (reason) {
@@ -615,9 +967,100 @@ function WorkspaceApp() {
     [setError],
   );
 
+  useEffect(() => {
+    if (!performanceDiagnosticsEnabled || !window.__DEV_PERF__) return;
+    const controls = {
+      runSettingsBenchmark: (preservePrevious = false) => {
+        if (!preservePrevious) window.__DEV_PERF__?.reset();
+        window.__DEV_PERF__?.sample("settings-open", 750);
+        setSettingsOpen(true);
+        setShowNotesList(false);
+        window.setTimeout(() => {
+          void handleSaveSuggestionSettings({
+            ...suggestionSettings,
+            enabled: !suggestionSettings.enabled,
+          });
+        }, 1_000);
+      },
+    };
+    window.__DEV_PERF_APP__ = controls;
+    return () => {
+      if (window.__DEV_PERF_APP__ === controls) delete window.__DEV_PERF_APP__;
+    };
+  }, [handleSaveSuggestionSettings, suggestionSettings]);
+
+  useEffect(() => {
+    const run = import.meta.env.VITE_DEV_PERF_RUN;
+    if (!performanceDiagnosticsEnabled || !run || performanceBenchmarkStarted.current) return;
+
+    if (run === "typing" || run === "all") {
+      const interval = window.setInterval(() => {
+        const editor = window.__DEV_PERF_EDITOR__;
+        const focusRequired = import.meta.env.VITE_DEV_PERF_REQUIRE_FOCUS === "1";
+        if (!editor || (focusRequired && !document.hasFocus()) || performanceBenchmarkStarted.current)
+          return;
+        performanceBenchmarkStarted.current = true;
+        window.clearInterval(interval);
+        window.setTimeout(() => {
+          const currentEditor = window.__DEV_PERF_EDITOR__;
+          if (!currentEditor) return;
+          void currentEditor.typeText("des mispelled").then((observations) => {
+            console.info("[DEV_PERF] synthetic typing observations", observations);
+            window.setTimeout(
+              () => {
+                relayDevPerf({ event: "synthetic-typing-observations", observations });
+                if (run === "all") {
+                  window.setTimeout(
+                    () => window.__DEV_PERF_APP__?.runSettingsBenchmark(true),
+                    300,
+                  );
+                }
+              },
+              1_200,
+            );
+          });
+        }, 1_500);
+      }, 100);
+      return () => window.clearInterval(interval);
+    }
+
+    if (run === "settings") {
+      if (!activeNoteId || tasks.length < 500) return;
+      const focusRequired = import.meta.env.VITE_DEV_PERF_REQUIRE_FOCUS === "1";
+      let opened = false;
+      const interval = window.setInterval(() => {
+        if (performanceBenchmarkStarted.current) return;
+        if (focusRequired && !document.hasFocus()) return;
+        performanceBenchmarkStarted.current = true;
+        window.clearInterval(interval);
+        window.setTimeout(() => {
+          opened = true;
+          window.__DEV_PERF__?.reset();
+          window.__DEV_PERF__?.sample("settings-open", 750);
+          setSettingsOpen(true);
+          setShowNotesList(false);
+        }, 1_500);
+        window.setTimeout(() => {
+          void handleSaveSuggestionSettings({
+            ...suggestionSettings,
+            enabled: !suggestionSettings.enabled,
+          });
+        }, 2_500);
+      }, 100);
+      return () => {
+        window.clearInterval(interval);
+        if (!opened) performanceBenchmarkStarted.current = false;
+      };
+    }
+  }, [activeNoteId, handleSaveSuggestionSettings, suggestionSettings, tasks.length]);
+
   const handleRebuildSuggestionIndex = useCallback(async () => {
     try {
       await rebuildSuggestionIndex();
+      const snapshot = await getSuggestionIndexSnapshot();
+      suggestionEngine.load(snapshot);
+      suggestionIndexReady.current = true;
+      setSuggestionIndexVersion((version) => version + 1);
     } catch (reason) {
       setError(String(reason));
     }
@@ -650,8 +1093,22 @@ function WorkspaceApp() {
 
   const handleDeleteNote = async () => {
     if (!activeNoteId || !window.confirm("Move this note to the trash?")) return;
+    const noteId = activeNoteId;
+    const previousTitle =
+      persistedNoteTitle.current.get(noteId) ?? notes.find((note) => note.id === noteId)?.title ?? "";
+    const noteTasks = tasksRef.current.filter((task) => task.note_id === noteId);
     try {
-      await deleteNote(activeNoteId);
+      await deleteNote(noteId);
+      persistedNoteTitle.current.delete(noteId);
+      if (suggestionIndexReady.current) {
+        const updatedAt = Math.floor(Date.now() / 1000);
+        suggestionEngine.replaceDocument(`note:${noteId}`, previousTitle, "", updatedAt);
+        for (const task of noteTasks) {
+          const previousText = persistedTaskText.current.get(task.id) ?? task.text;
+          suggestionEngine.replaceDocument(`task:${task.id}`, previousText, "", updatedAt);
+          persistedTaskText.current.delete(task.id);
+        }
+      }
       const nextNotes = await refreshVisibleNotes();
       setActiveNoteId(nextNotes[0]?.id ?? null);
       void refreshPendingHighCounts();
@@ -742,6 +1199,7 @@ function WorkspaceApp() {
   };
 
   return (
+    <PerfProfiler id="app-shell">
     <div
       className={`app-shell panel-app ${slidingOut ? "is-sliding-out" : ""}`}
       style={shellStyle}
@@ -770,7 +1228,10 @@ function WorkspaceApp() {
               type="button"
               className="icon-button"
               aria-label="Open settings"
-              onClick={() => setSettingsOpen(true)}
+              onClick={() => {
+                window.__DEV_PERF__?.sample("settings-open");
+                setSettingsOpen(true);
+              }}
             >
               ⚙
             </button>
@@ -787,8 +1248,8 @@ function WorkspaceApp() {
             profiles={profiles}
             selectedProfile={selectedProfile}
             pendingHighCounts={pendingHighCounts}
-            onSelect={(profileId) => void selectProfile(profileId)}
-            onCreate={() => void handleCreateProfile()}
+            onSelect={handleProfileSelect}
+            onCreate={handleProfileCreate}
           />
           {selectedProfile === "all" ? (
             <AllViewFiltersPanel
@@ -801,12 +1262,9 @@ function WorkspaceApp() {
             notes={visibleNotes}
             profiles={profiles}
             activeNoteId={activeNoteId}
-            onSelect={(noteId) => {
-              setActiveNoteId(noteId);
-              setShowNotesList(false);
-            }}
-            onCreate={() => void handleCreateNote()}
-            onMove={(noteId, profileId) => void handleMoveNote(noteId, profileId)}
+            onSelect={handleNoteSelect}
+            onCreate={handleNoteCreate}
+            onMove={handleNoteMove}
           />
           <div className="sidebar-footer">
             <span className="offline-indicator" aria-hidden="true" />
@@ -817,6 +1275,7 @@ function WorkspaceApp() {
       ) : null}
 
       <main className={`workspace ${showNotesList ? "workspace-hidden" : ""}`} id="workspace">
+        <PerfProfiler id="header">
         <header
           className={`topbar ${windowState?.layout_mode === "floating" ? "is-draggable" : ""}`}
           onPointerDown={handlePanelPointerDown}
@@ -871,7 +1330,10 @@ function WorkspaceApp() {
               type="button"
               className="icon-button"
               aria-label="Open settings"
-              onClick={() => setSettingsOpen(true)}
+              onClick={() => {
+                window.__DEV_PERF__?.sample("settings-open");
+                setSettingsOpen(true);
+              }}
             >
               ⚙
             </button>
@@ -885,6 +1347,7 @@ function WorkspaceApp() {
             </button>
           </div>
         </header>
+        </PerfProfiler>
 
         {error ? (
           <div className="error-banner" role="alert">
@@ -944,14 +1407,13 @@ function WorkspaceApp() {
             </div>
             <ChecklistEditor
               tasks={tasks}
+              editorStore={taskEditorStore}
               onChange={changeTask}
               onAddTask={addTask}
               onDeleteTask={deleteTaskCallback}
               focusTaskId={focusTaskId}
               onTaskFocused={handleTaskFocused}
               onMoveTask={handleMoveTask}
-              suggestionSettings={suggestionSettings}
-              spellSettings={spellSettings}
               sortMode={selectedProfile === "all" ? allViewFilters.sort : "priority"}
               highlightedTaskId={highlightedTaskId}
             />
@@ -1043,6 +1505,7 @@ function WorkspaceApp() {
         </>
       ) : null}
     </div>
+    </PerfProfiler>
   );
 }
 

@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../store/tauri";
 
 export function WindowHandle() {
   useEffect(() => {

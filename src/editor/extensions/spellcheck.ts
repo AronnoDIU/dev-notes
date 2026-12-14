@@ -1,8 +1,9 @@
 import { Extension } from "@tiptap/core";
-import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
+import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { shortcutAction } from "../../shortcuts/registry";
-import { recordTypingSync } from "../devPerf";
+import { recordDecorationBuild, recordTypingSync } from "../devPerf";
+import { spellcheckCache } from "./spellcheckCache";
 
 export interface SpellRange {
   word: string;
@@ -13,20 +14,29 @@ export interface SpellRange {
 interface SpellPluginState {
   decorations: DecorationSet;
   documentVersion: number;
+  pendingParagraphs: ParagraphRange[];
+}
+
+interface ParagraphRange {
+  from: number;
+  to: number;
 }
 
 interface SpellMeta {
   requestId?: number;
   from?: number;
   to?: number;
+  paragraphs?: ParagraphRange[];
   ranges?: SpellRange[];
   ignoreWord?: string;
   refresh?: boolean;
   clearAll?: boolean;
+  clearPending?: boolean;
 }
 
 export interface SpellcheckOptions {
   enabled: () => boolean;
+  language: () => string;
   request: (words: string[]) => Promise<Record<string, boolean>>;
   isIgnored: (word: string) => boolean;
   onContextMenu: (word: string, range: SpellRange, x: number, y: number) => void;
@@ -44,6 +54,7 @@ export const Spellcheck = Extension.create<SpellcheckOptions>({
   addOptions() {
     return {
       enabled: () => false,
+      language: () => "en_US",
       request: async () => ({}),
       isIgnored: () => false,
       onContextMenu: () => undefined,
@@ -57,7 +68,11 @@ export const Spellcheck = Extension.create<SpellcheckOptions>({
       new Plugin<SpellPluginState>({
         key: spellcheckKey,
         state: {
-          init: () => ({ decorations: DecorationSet.empty, documentVersion: 0 }),
+          init: () => ({
+            decorations: DecorationSet.empty,
+            documentVersion: 0,
+            pendingParagraphs: [],
+          }),
           apply: (transaction, previous, oldState, nextState) => {
             let decorations = previous.decorations.map(transaction.mapping, nextState.doc);
             const meta = transaction.getMeta(spellcheckKey) as SpellMeta | undefined;
@@ -70,21 +85,28 @@ export const Spellcheck = Extension.create<SpellcheckOptions>({
               return {
                 decorations: decorations.remove(matches),
                 documentVersion: previous.documentVersion,
+                pendingParagraphs: previous.pendingParagraphs,
               };
             }
             if (meta?.clearAll) {
               return {
                 decorations: DecorationSet.empty,
                 documentVersion: previous.documentVersion + Number(meta.refresh),
+                pendingParagraphs: meta.refresh ? allTextblockRanges(nextState.doc) : [],
               };
             }
-            if (transaction.docChanged) {
-              const affected = affectedParagraphRanges(transaction, oldState, nextState);
+            const affected = transaction.docChanged
+              ? affectedParagraphRanges(transaction, oldState, nextState)
+              : [];
+            if (affected.length > 0) {
               const stale = affected.flatMap(({ from, to }) => decorations.find(from, to));
               decorations = decorations.remove(stale);
             }
             if (meta?.ranges && meta.requestId === activeRequestId && meta.from !== undefined) {
-              const currentParagraphDecorations = decorations.find(meta.from, meta.to);
+              const paragraphs = meta.paragraphs ?? [{ from: meta.from, to: meta.to ?? meta.from }];
+              const currentParagraphDecorations = paragraphs.flatMap(({ from, to }) =>
+                decorations.find(from, to),
+              );
               decorations = decorations.remove(currentParagraphDecorations);
               const next = meta.ranges
                 .filter((range) => range.to > range.from && range.from >= 0)
@@ -100,11 +122,20 @@ export const Spellcheck = Extension.create<SpellcheckOptions>({
                     { word: range.word },
                   ),
                 );
+              recordDecorationBuild("spellcheck", next.length);
               decorations = decorations.add(nextState.doc, next);
             }
             return {
               decorations,
               documentVersion: previous.documentVersion + Number(transaction.docChanged),
+              pendingParagraphs: meta?.clearPending
+                ? []
+                : transaction.docChanged
+                  ? mergeParagraphRanges([
+                      ...mapParagraphRanges(previous.pendingParagraphs, transaction, nextState),
+                      ...affected,
+                    ])
+                  : previous.pendingParagraphs,
             };
           },
         },
@@ -138,14 +169,56 @@ export const Spellcheck = Extension.create<SpellcheckOptions>({
         view: (initialView) => {
           let view = initialView;
           let timer: number | null = null;
+          let idleHandle: number | null = null;
+          let usesIdleCallback = false;
           let composing = false;
+          let pendingParagraphs: ParagraphRange[] = [];
 
-          const schedule = (currentView: EditorView) => {
+          const cancelIdle = () => {
+            if (idleHandle === null) return;
+            if (usesIdleCallback) {
+              const idleWindow = window as unknown as {
+                cancelIdleCallback?: (handle: number) => void;
+              };
+              idleWindow.cancelIdleCallback?.(idleHandle);
+            } else {
+              window.clearTimeout(idleHandle);
+            }
+            idleHandle = null;
+          };
+
+          const queueIdle = (callback: () => void) => {
+            const idleWindow = window as unknown as {
+              requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+            };
+            if (idleWindow.requestIdleCallback) {
+              usesIdleCallback = true;
+              idleHandle = idleWindow.requestIdleCallback(() => {
+                idleHandle = null;
+                callback();
+              }, { timeout: 1_000 });
+            } else {
+              usesIdleCallback = false;
+              idleHandle = window.setTimeout(() => {
+                idleHandle = null;
+                callback();
+              }, 0);
+            }
+          };
+
+          const schedule = (currentView: EditorView, changedParagraphs?: ParagraphRange[]) => {
             const schedulingStartedAt = performance.now();
             if (timer !== null) window.clearTimeout(timer);
             timer = null;
+            cancelIdle();
             activeRequestId += 1;
             const requestId = activeRequestId;
+            if (changedParagraphs?.length) {
+              pendingParagraphs = changedParagraphs;
+            } else if (pendingParagraphs.length === 0) {
+              const currentParagraph = spellTokensInCurrentParagraph(currentView);
+              pendingParagraphs = [{ from: currentParagraph.from, to: currentParagraph.to }];
+            }
             if (composing || !options.enabled() || !currentView.hasFocus()) {
               recordTypingSync("spellcheck", performance.now() - schedulingStartedAt);
               return;
@@ -153,41 +226,60 @@ export const Spellcheck = Extension.create<SpellcheckOptions>({
             const queuedAt = performance.now();
             timer = window.setTimeout(() => {
               timer = null;
-              if (composing || !currentView.hasFocus() || requestId !== activeRequestId) return;
-              const startedAt = performance.now();
-              const paragraph = spellTokensInCurrentParagraph(currentView);
-              const syncMs = performance.now() - startedAt;
-              const ranges = paragraph.ranges.filter((range) => !options.isIgnored(range.word));
-              const uniqueWords = [...new Set(ranges.map((range) => range.word))];
-              if (uniqueWords.length === 0 || composing || requestId !== activeRequestId) return;
-              const requestStartedAt = performance.now();
-              void options
-                .request(uniqueWords)
-                .then((results) => {
-                  if (requestId !== activeRequestId) return;
-                  const flagged = ranges.filter((range) => results[range.word] === false);
-                  currentView.dispatch(
-                    currentView.state.tr.setMeta(spellcheckKey, {
-                      requestId,
-                      from: paragraph.from,
-                      to: paragraph.to,
-                      ranges: flagged,
-                    } satisfies SpellMeta),
-                  );
-                  if (import.meta.env.DEV) {
-                    console.debug("[DEV_PERF] spell.paragraph", {
-                      words: uniqueWords.length,
-                      synchronousMs: Number(syncMs.toFixed(3)),
-                      debounceMs: Number((performance.now() - queuedAt).toFixed(3)),
-                      requestMs: Number((performance.now() - requestStartedAt).toFixed(3)),
-                    });
-                  }
-                })
-                .catch((error: unknown) => {
-                  if (requestId === activeRequestId && import.meta.env.DEV) {
-                    console.debug("[DEV_PERF] spell.error", String(error));
-                  }
-                });
+              queueIdle(() => {
+                const activeView = view;
+                if (composing || !activeView.hasFocus() || requestId !== activeRequestId) return;
+                const startedAt = performance.now();
+                const paragraphs = pendingParagraphs.length
+                  ? pendingParagraphs
+                  : [spellTokensInCurrentParagraph(activeView)];
+                const paragraphTokens = paragraphs.map(({ from, to }) =>
+                  spellTokensInParagraph(activeView, from, to),
+                );
+                const ranges = paragraphTokens
+                  .flatMap((paragraph) => paragraph.ranges)
+                  .filter((range) => !options.isIgnored(range.word));
+                const syncMs = performance.now() - startedAt;
+                const uniqueWords = [...new Set(ranges.map((range) => range.word))];
+                if (uniqueWords.length === 0 || composing || requestId !== activeRequestId) {
+                  pendingParagraphs = [];
+                  activeView.dispatch(activeView.state.tr.setMeta(spellcheckKey, { clearPending: true } satisfies SpellMeta));
+                  return;
+                }
+                const requestStartedAt = performance.now();
+                void spellcheckCache
+                  .check(options.language(), uniqueWords, options.request)
+                  .then((results) => {
+                    if (requestId !== activeRequestId) return;
+                    const flagged = ranges.filter((range) => results[range.word] === false);
+                    const requestParagraphs = paragraphTokens.map(({ from, to }) => ({ from, to }));
+                    activeView.dispatch(
+                      activeView.state.tr.setMeta(spellcheckKey, {
+                        requestId,
+                        from: requestParagraphs[0]?.from,
+                        to: requestParagraphs[requestParagraphs.length - 1]?.to,
+                        paragraphs: requestParagraphs,
+                        ranges: flagged,
+                        clearPending: true,
+                      } satisfies SpellMeta),
+                    );
+                    pendingParagraphs = [];
+                    if (import.meta.env.DEV) {
+                      console.debug("[DEV_PERF] spell.paragraph", {
+                        paragraphs: requestParagraphs.length,
+                        words: uniqueWords.length,
+                        synchronousMs: Number(syncMs.toFixed(3)),
+                        debounceMs: Number((performance.now() - queuedAt).toFixed(3)),
+                        requestMs: Number((performance.now() - requestStartedAt).toFixed(3)),
+                      });
+                    }
+                  })
+                  .catch((error: unknown) => {
+                    if (requestId === activeRequestId && import.meta.env.DEV) {
+                      console.debug("[DEV_PERF] spell.error", String(error));
+                    }
+                  });
+              });
             }, SPELLCHECK_DEBOUNCE_MS);
             recordTypingSync("spellcheck", performance.now() - schedulingStartedAt);
           };
@@ -197,6 +289,7 @@ export const Spellcheck = Extension.create<SpellcheckOptions>({
             activeRequestId += 1;
             if (timer !== null) window.clearTimeout(timer);
             timer = null;
+            cancelIdle();
           };
           const onCompositionEnd = () => {
             composing = false;
@@ -207,6 +300,7 @@ export const Spellcheck = Extension.create<SpellcheckOptions>({
             activeRequestId += 1;
             if (timer !== null) window.clearTimeout(timer);
             timer = null;
+            cancelIdle();
           };
           view.dom.addEventListener("compositionstart", onCompositionStart);
           view.dom.addEventListener("compositionend", onCompositionEnd);
@@ -221,12 +315,13 @@ export const Spellcheck = Extension.create<SpellcheckOptions>({
                 spellcheckKey.getState(nextView.state)?.documentVersion !==
                 spellcheckKey.getState(previousState)?.documentVersion
               ) {
-                schedule(nextView);
+                schedule(nextView, spellcheckKey.getState(nextView.state)?.pendingParagraphs);
               }
             },
             destroy() {
               activeRequestId += 1;
               if (timer !== null) window.clearTimeout(timer);
+              cancelIdle();
               view.dom.removeEventListener("compositionstart", onCompositionStart);
               view.dom.removeEventListener("compositionend", onCompositionEnd);
               view.dom.removeEventListener("focus", onFocus);
@@ -249,10 +344,20 @@ export function spellTokensInCurrentParagraph(view: EditorView): {
   ranges: SpellRange[];
 } {
   const { $from } = view.state.selection;
+  return spellTokensInParagraph(view, $from.start(), $from.end());
+}
+
+export function spellTokensInParagraph(view: EditorView, from: number, to: number) {
+  const document = view.state.doc;
+  const safeFrom = Math.max(0, Math.min(from, document.content.size));
+  const safeTo = Math.max(0, Math.min(to, document.content.size));
+  const $from = document.resolve(safeFrom);
+  const $to = document.resolve(safeTo);
   const paragraph = $from.parent;
-  const from = $from.start();
-  const to = $from.end();
+  const paragraphFrom = $from.start();
+  const paragraphTo = $from.end();
   const ranges: SpellRange[] = [];
+  if ($to.parent !== paragraph) return { from: paragraphFrom, to: paragraphTo, ranges };
   const fullText = paragraph.textBetween(0, paragraph.content.size, "\n", "\n");
   const protectedSpans = [...fullText.matchAll(PROTECTED_SPAN_PATTERN)].map((match) => {
     const start = match.index ?? 0;
@@ -264,7 +369,7 @@ export function spellTokensInCurrentParagraph(view: EditorView): {
     paragraph.type.name === "codeBlock" ||
     paragraph.textContent.length === 0
   ) {
-    return { from, to, ranges };
+    return { from: paragraphFrom, to: paragraphTo, ranges };
   }
   paragraph.descendants((node, offset) => {
     if (!node.isText || node.marks.some((mark) => mark.type.name === "code")) return;
@@ -288,12 +393,12 @@ export function spellTokensInCurrentParagraph(view: EditorView): {
       if (shouldIgnoreSpellToken(word, before)) continue;
       ranges.push({
         word,
-        from: from + paragraphOffset,
-        to: from + paragraphOffset + word.length,
+        from: paragraphFrom + paragraphOffset,
+        to: paragraphFrom + paragraphOffset + word.length,
       });
     }
   });
-  return { from, to, ranges };
+  return { from: paragraphFrom, to: paragraphTo, ranges };
 }
 
 export function shouldIgnoreSpellToken(
@@ -340,23 +445,75 @@ export function refreshSpellcheck(view: EditorView) {
   );
 }
 
-function affectedParagraphRanges(
+export function affectedParagraphRanges(
   transaction: Transaction,
-  oldState: import("@tiptap/pm/state").EditorState,
-  nextState: import("@tiptap/pm/state").EditorState,
-): Array<{ from: number; to: number }> {
-  const positions = [
-    transaction.mapping.map(oldState.selection.from, -1),
-    nextState.selection.from,
-  ];
-  return positions.flatMap((position) => {
-    const $position = nextState.doc.resolve(
-      Math.max(0, Math.min(position, nextState.doc.content.size)),
-    );
-    const from = $position.start();
-    const to = $position.end();
-    return to > from ? [{ from, to }] : [];
+  oldState: EditorState,
+  nextState: EditorState,
+): ParagraphRange[] {
+  const spans: ParagraphRange[] = [];
+  transaction.mapping.maps.forEach((stepMap) => {
+    stepMap.forEach((_oldFrom, _oldTo, newFrom, newTo) => {
+      spans.push({ from: newFrom, to: newTo });
+    });
   });
+  const oldSelection = transaction.mapping.map(oldState.selection.from, -1);
+  spans.push(
+    { from: oldSelection, to: oldSelection },
+    { from: nextState.selection.from, to: nextState.selection.from },
+  );
+  return paragraphRangesForSpans(nextState.doc, spans);
+}
+
+function allTextblockRanges(document: EditorState["doc"]): ParagraphRange[] {
+  const ranges: ParagraphRange[] = [];
+  document.descendants((node, position) => {
+    if (!node.isTextblock) return;
+    ranges.push({ from: position + 1, to: position + node.nodeSize - 1 });
+  });
+  return ranges;
+}
+
+function mapParagraphRanges(
+  ranges: ParagraphRange[],
+  transaction: Transaction,
+  nextState: EditorState,
+): ParagraphRange[] {
+  return paragraphRangesForSpans(
+    nextState.doc,
+    ranges.map(({ from, to }) => ({
+      from: transaction.mapping.map(from, -1),
+      to: transaction.mapping.map(to, 1),
+    })),
+  );
+}
+
+function paragraphRangesForSpans(
+  document: EditorState["doc"],
+  spans: ParagraphRange[],
+): ParagraphRange[] {
+  const ranges = new Map<string, ParagraphRange>();
+  for (const span of spans) {
+    const point = span.from === span.to;
+    const from = Math.max(0, point ? span.from - 1 : span.from);
+    const to = Math.min(document.content.size, point ? span.to + 1 : span.to);
+    document.nodesBetween(from, to, (node, position) => {
+      if (!node.isTextblock) return;
+      const paragraphFrom = position + 1;
+      const paragraphTo = position + node.nodeSize - 1;
+      ranges.set(`${paragraphFrom}:${paragraphTo}`, {
+        from: paragraphFrom,
+        to: paragraphTo,
+      });
+      return false;
+    });
+  }
+  return [...ranges.values()].sort((left, right) => left.from - right.from);
+}
+
+function mergeParagraphRanges(ranges: ParagraphRange[]): ParagraphRange[] {
+  return [...new Map(ranges.map((range) => [`${range.from}:${range.to}`, range])).values()].sort(
+    (left, right) => left.from - right.from,
+  );
 }
 
 function findFlaggedAt(view: EditorView, position: number): SpellRange | null {

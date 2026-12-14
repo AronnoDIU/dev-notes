@@ -5,8 +5,23 @@ import process from "node:process";
 const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
-export default defineConfig(() => ({
+export default defineConfig(({ command }) => ({
   plugins: [react()],
+  resolve:
+    command === "serve" && process.env.VITE_MOCK_TAURI === "1"
+      ? {
+          alias: [
+            {
+              find: "@tauri-apps/api/core",
+              replacement: `${process.cwd()}/src/dev/mockTauriCore.ts`,
+            },
+            {
+              find: "@tauri-apps/api/window",
+              replacement: `${process.cwd()}/src/dev/mockTauriWindow.ts`,
+            },
+          ],
+        }
+      : undefined,
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //

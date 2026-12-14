@@ -9,14 +9,16 @@ import {
   Spellcheck,
   type SpellRange,
 } from "./extensions/spellcheck";
+import { spellcheckCache } from "./extensions/spellcheckCache";
 import { shortcutAction } from "../shortcuts/registry";
-import { recordTypingSync } from "./devPerf";
+import { recordProseMirrorTransaction, recordTypingSync } from "./devPerf";
+import { PerfProfiler } from "./PerfProfiler";
+import { suggestionEngine } from "./suggestionEngine";
 import {
   addToDictionary,
   dismissSuggestion,
   spellCheckWords,
   spellSuggestions,
-  suggestCompletion,
 } from "../store/ipc";
 import type { Priority, SpellSettings, SuggestionSettings } from "../store/types";
 
@@ -25,9 +27,12 @@ interface TaskTextEditorProps {
   text: string;
   number: number;
   focusWhenCreated: boolean;
+  initialCursorOffset: number | null;
   onTextChange: (taskId: string, text: string, persistNow?: boolean) => void;
   onAddTask: (taskId: string) => void;
   onFocused: (taskId: string) => void;
+  onBlurred: (taskId: string, text: string) => void;
+  suggestionIndexVersion: number;
   suggestionSettings: SuggestionSettings;
   spellSettings: SpellSettings;
   onPriorityChange: (taskId: string, priority: Priority) => void;
@@ -44,14 +49,31 @@ interface SpellMenuState {
   loading: boolean;
 }
 
+interface SyntheticTypingObservation {
+  character: string;
+  ghostText: string | null;
+  synchronousMs: number;
+}
+
+declare global {
+  interface Window {
+    __DEV_PERF_EDITOR__?: {
+      typeText: (text: string, intervalMs?: number) => Promise<SyntheticTypingObservation[]>;
+    };
+  }
+}
+
 export function TaskTextEditor({
   taskId,
   text,
   number,
   focusWhenCreated,
+  initialCursorOffset,
   onTextChange,
   onAddTask,
   onFocused,
+  onBlurred,
+  suggestionIndexVersion,
   suggestionSettings,
   spellSettings,
   onPriorityChange,
@@ -63,6 +85,7 @@ export function TaskTextEditor({
     onTextChange,
     onAddTask,
     onFocused,
+    onBlurred,
     onPriorityChange,
     onToggleDone,
     onMoveTask,
@@ -72,12 +95,16 @@ export function TaskTextEditor({
     onTextChange,
     onAddTask,
     onFocused,
+    onBlurred,
     onPriorityChange,
     onToggleDone,
     onMoveTask,
   };
   const settings = useRef({ suggestionSettings, spellSettings });
   settings.current = { suggestionSettings, spellSettings };
+  const previousSuggestionSettings = useRef(suggestionSettings);
+  const previousSpellSettings = useRef(spellSettings);
+  const previousSuggestionIndexVersion = useRef(suggestionIndexVersion);
   const ignoredWords = useRef(new Set<string>());
   const editorRef = useRef<Editor | null>(null);
   const lastSentText = useRef(text);
@@ -117,8 +144,9 @@ export function TaskTextEditor({
         enabled: () => settings.current.suggestionSettings.enabled,
         minimumPrefixLength: () => settings.current.suggestionSettings.minimum_prefix_length,
         request: (prefix, previousWord, requestId) =>
-          suggestCompletion(prefix, previousWord, requestId),
+          suggestionEngine.suggest(prefix, previousWord, requestId),
         dismiss: (word) => {
+          suggestionEngine.dismiss(word);
           void dismissSuggestion(word).catch((reason: unknown) => {
             if (import.meta.env.DEV)
               console.debug("[DEV_PERF] autocomplete.dismiss.error", String(reason));
@@ -127,6 +155,7 @@ export function TaskTextEditor({
       }),
       Spellcheck.configure({
         enabled: () => settings.current.spellSettings.enabled,
+        language: () => settings.current.spellSettings.language,
         request: spellCheckWords,
         isIgnored: (word) => ignoredWords.current.has(word.toLowerCase()),
         onContextMenu: (word, range, x, y) => {
@@ -195,9 +224,15 @@ export function TaskTextEditor({
         },
       },
       onUpdate: scheduleTextFlush,
+      onTransaction: () => recordProseMirrorTransaction(),
+      onFocus: () => callbacks.current.onFocused(callbacks.current.taskId),
       onBlur: () => {
         flushText(true);
         setSpellMenu(null);
+        callbacks.current.onBlurred(
+          callbacks.current.taskId,
+          editorRef.current?.getText() ?? "",
+        );
       },
     },
     [taskId],
@@ -213,22 +248,85 @@ export function TaskTextEditor({
 
   useEffect(() => {
     if (!editor) return;
-    refreshGhostText(editor.view);
-    refreshSpellcheck(editor.view);
+    const previousSuggestions = previousSuggestionSettings.current;
+    const previousSpell = previousSpellSettings.current;
+    const suggestionsChanged =
+      previousSuggestions.enabled !== suggestionSettings.enabled ||
+      previousSuggestions.minimum_prefix_length !== suggestionSettings.minimum_prefix_length;
+    const spellSettingsChanged =
+      previousSpell.enabled !== spellSettings.enabled || previousSpell.language !== spellSettings.language;
+    const suggestionIndexChanged = previousSuggestionIndexVersion.current !== suggestionIndexVersion;
+    previousSuggestionSettings.current = suggestionSettings;
+    previousSpellSettings.current = spellSettings;
+    previousSuggestionIndexVersion.current = suggestionIndexVersion;
+    if (suggestionsChanged || suggestionIndexChanged) refreshGhostText(editor.view);
+    if (spellSettingsChanged) refreshSpellcheck(editor.view);
   }, [
     editor,
     suggestionSettings.enabled,
     suggestionSettings.minimum_prefix_length,
     spellSettings.enabled,
     spellSettings.language,
+    suggestionIndexVersion,
   ]);
 
   useEffect(() => {
-    if (editor && focusWhenCreated) {
-      editor.commands.focus("end");
-      onFocused(taskId);
-    }
-  }, [editor, focusWhenCreated, onFocused, taskId]);
+    if (!editor || !focusWhenCreated) return;
+    const position =
+      initialCursorOffset === null
+        ? editor.state.doc.content.size - 1
+        : Math.max(1, Math.min(initialCursorOffset + 1, editor.state.doc.content.size - 1));
+    editor.commands.setTextSelection(position);
+  }, [editor, focusWhenCreated, initialCursorOffset]);
+
+  useEffect(() => {
+    if (!editor || !(import.meta.env.DEV || import.meta.env.VITE_DEV_PERF === "1")) return;
+    const controller = {
+      typeText: async (text: string, intervalMs = 45) => {
+        const characters = Array.from(text);
+        const observations: SyntheticTypingObservation[] = [];
+        editor.commands.clearContent();
+        lastSentText.current = "";
+        editor.view.focus();
+        editor.view.dom.dispatchEvent(new FocusEvent("focus"));
+        await new Promise<void>((resolve) => {
+          let framesRemaining = 5;
+          const waitForStableFocus = () => {
+            framesRemaining -= 1;
+            if (framesRemaining === 0) resolve();
+            else window.requestAnimationFrame(waitForStableFocus);
+          };
+          window.requestAnimationFrame(waitForStableFocus);
+        });
+        window.__DEV_PERF__?.reset();
+        return new Promise<SyntheticTypingObservation[]>((resolve) => {
+          let index = 0;
+          const typeNext = () => {
+            if (editor.isDestroyed || index >= characters.length) {
+              resolve(observations);
+              return;
+            }
+            const character = characters[index++];
+            const startedAt = performance.now();
+            window.__DEV_PERF__?.recordSyntheticInput(1);
+            editor.commands.insertContent(character);
+            observations.push({
+              character,
+              ghostText: editor.view.dom.querySelector(".ghost-text")?.textContent ?? null,
+              synchronousMs: Number((performance.now() - startedAt).toFixed(3)),
+            });
+            if (index < characters.length) window.setTimeout(typeNext, intervalMs);
+            else resolve(observations);
+          };
+          typeNext();
+        });
+      },
+    };
+    window.__DEV_PERF_EDITOR__ = controller;
+    return () => {
+      if (window.__DEV_PERF_EDITOR__ === controller) delete window.__DEV_PERF_EDITOR__;
+    };
+  }, [editor]);
 
   useEffect(
     () => () => {
@@ -260,6 +358,7 @@ export function TaskTextEditor({
     const word = spellMenu.word;
     try {
       await addToDictionary(word);
+      spellcheckCache.set(settings.current.spellSettings.language, word, true);
       ignoreWord(word);
     } catch (reason) {
       if (import.meta.env.DEV) console.debug("add dictionary word failed", String(reason));
@@ -267,7 +366,8 @@ export function TaskTextEditor({
   };
 
   return (
-    <div className="task-editor-wrap">
+    <PerfProfiler id="task-editor">
+      <div className="task-editor-wrap">
       <EditorContent editor={editor} />
       {spellMenu ? (
         <div
@@ -299,6 +399,7 @@ export function TaskTextEditor({
           </button>
         </div>
       ) : null}
-    </div>
+      </div>
+    </PerfProfiler>
   );
 }

@@ -11,6 +11,21 @@ mod tasks;
 #[path = "window/mod.rs"]
 mod window;
 
+use tauri::{AppHandle, Manager};
+
+#[tauri::command]
+fn dev_perf_report(app: AppHandle, report: String) {
+    if cfg!(debug_assertions) || std::env::var("VITE_DEV_PERF").as_deref() == Ok("1") {
+        eprintln!("[DEV_PERF] frontend_report={report}");
+        if report.contains("\"event\":\"fixture-ready\"")
+            && let Some(window) = app.get_webview_window("main")
+        {
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     tauri::Builder::default()
@@ -78,6 +93,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             suggest::suggest_completion,
             suggest::dismiss_suggestion,
             suggest::rebuild_suggestion_index,
+            suggest::get_suggestion_index_snapshot,
             suggest::get_suggestion_settings,
             suggest::save_suggestion_settings,
             spell::spell_check_words,
@@ -91,6 +107,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             search::get_all_view_filters,
             search::save_all_view_filters,
             search::get_profile_pending_high_counts,
+            dev_perf_report,
             window::set_window_title,
             window::get_window_state,
             window::save_window_state,

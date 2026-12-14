@@ -266,6 +266,42 @@ impl SuggestionIndex {
         }
     }
 
+    fn snapshot(&self) -> SuggestionIndexSnapshot {
+        let mut terms = self
+            .terms
+            .iter()
+            .map(|(word, stats)| SuggestionTermSnapshot {
+                word: word.clone(),
+                frequency: stats.frequency,
+                updated_at: stats.updated_at,
+                developer: stats.developer,
+            })
+            .collect::<Vec<_>>();
+        terms.sort_by(|left, right| left.word.cmp(&right.word));
+
+        let mut bigrams = self
+            .bigrams
+            .iter()
+            .map(|((previous_word, word), stats)| SuggestionBigramSnapshot {
+                previous_word: previous_word.clone(),
+                word: word.clone(),
+                frequency: stats.frequency,
+                updated_at: stats.updated_at,
+            })
+            .collect::<Vec<_>>();
+        bigrams.sort_by(|left, right| {
+            left.previous_word
+                .cmp(&right.previous_word)
+                .then_with(|| left.word.cmp(&right.word))
+        });
+
+        SuggestionIndexSnapshot {
+            terms,
+            bigrams,
+            dismissals: self.dismissals.clone(),
+        }
+    }
+
     fn best_match(&self, prefix: &str, previous_word: Option<&str>) -> Option<String> {
         let prefix = prefix.to_lowercase();
         let previous_word = previous_word.map(str::to_lowercase);
@@ -336,6 +372,29 @@ impl Default for SuggestionSettings {
 pub struct SuggestionResponse {
     pub request_id: u64,
     pub suggestion: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SuggestionTermSnapshot {
+    pub word: String,
+    pub frequency: u64,
+    pub updated_at: i64,
+    pub developer: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SuggestionBigramSnapshot {
+    pub previous_word: String,
+    pub word: String,
+    pub frequency: u64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SuggestionIndexSnapshot {
+    pub terms: Vec<SuggestionTermSnapshot>,
+    pub bigrams: Vec<SuggestionBigramSnapshot>,
+    pub dismissals: HashMap<String, u64>,
 }
 
 pub fn initialize(database: &Database, state: &SuggestionState) -> Result<(), AppError> {
@@ -516,6 +575,25 @@ pub async fn rebuild_suggestion_index(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub async fn get_suggestion_index_snapshot(
+    app: AppHandle,
+) -> Result<SuggestionIndexSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let database = app.state::<Database>();
+        let state = app.state::<SuggestionState>();
+        initialize(database.inner(), &state).map_err(|error| error.to_string())?;
+        let snapshot = state
+            .0
+            .read()
+            .map_err(|_| "Suggestion index lock is unavailable".to_string())?
+            .snapshot();
+        Ok(snapshot)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 pub async fn suggest_completion(
     app: AppHandle,
     prefix: String,
@@ -526,7 +604,7 @@ pub async fn suggest_completion(
         return Err("Suggestion prefix is too long".to_string());
     }
     let response = tauri::async_runtime::spawn_blocking(move || {
-        let started = Instant::now();
+        let _started = Instant::now();
         let state = app.state::<SuggestionState>();
         let suggestion = state
             .0
@@ -537,7 +615,7 @@ pub async fn suggest_completion(
         eprintln!(
             "DEV_PERF autocomplete.query prefix_chars={} elapsed_us={}",
             prefix.chars().count(),
-            started.elapsed().as_micros()
+            _started.elapsed().as_micros()
         );
         Ok::<_, String>(SuggestionResponse {
             request_id,
@@ -669,6 +747,25 @@ mod tests {
             index.best_match("", Some("deploy")).as_deref(),
             Some("rollback")
         );
+    }
+
+    #[test]
+    fn snapshot_serializes_terms_bigrams_and_dismissals() {
+        let mut index = SuggestionIndex::default();
+        index.replace_document("doc", "deploy design", 100);
+        index.dismissals.insert("deploy".to_string(), 3);
+
+        let snapshot = serde_json::to_value(index.snapshot()).expect("snapshot should serialize");
+        let terms = snapshot["terms"].as_array().expect("terms should be an array");
+        assert!(terms.iter().any(|term| {
+            term["word"] == "deploy" && term["frequency"] == 1 && term["developer"] == true
+        }));
+        assert!(snapshot["bigrams"].as_array().unwrap().iter().any(|bigram| {
+            bigram["previous_word"] == "deploy"
+                && bigram["word"] == "design"
+                && bigram["frequency"] == 1
+        }));
+        assert_eq!(snapshot["dismissals"]["deploy"], 3);
     }
 
     #[test]

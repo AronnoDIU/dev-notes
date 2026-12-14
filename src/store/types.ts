@@ -47,6 +47,26 @@ export interface SuggestionResponse {
   suggestion: string | null;
 }
 
+export interface SuggestionTermSnapshot {
+  word: string;
+  frequency: number;
+  updated_at: number;
+  developer: boolean;
+}
+
+export interface SuggestionBigramSnapshot {
+  previous_word: string;
+  word: string;
+  frequency: number;
+  updated_at: number;
+}
+
+export interface SuggestionIndexSnapshot {
+  terms: SuggestionTermSnapshot[];
+  bigrams: SuggestionBigramSnapshot[];
+  dismissals: Record<string, number>;
+}
+
 export interface SearchHit {
   taskId: string | null;
   noteId: string;

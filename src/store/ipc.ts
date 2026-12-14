@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./tauri";
 import type {
   AllViewFilters,
   AllViewNote,
@@ -6,6 +6,7 @@ import type {
   Priority,
   Profile,
   SearchResponse,
+  SuggestionIndexSnapshot,
   SpellSettings,
   SuggestionResponse,
   SuggestionSettings,
@@ -68,6 +69,9 @@ export const dismissSuggestion = (word: string) => invoke<void>("dismiss_suggest
 
 export const rebuildSuggestionIndex = () => invoke<void>("rebuild_suggestion_index");
 
+export const getSuggestionIndexSnapshot = () =>
+  invoke<SuggestionIndexSnapshot>("get_suggestion_index_snapshot");
+
 export const getSuggestionSettings = () => invoke<SuggestionSettings>("get_suggestion_settings");
 
 export const saveSuggestionSettings = (settings: SuggestionSettings) =>
@@ -101,5 +105,7 @@ export const saveAllViewFilters = (filters: AllViewFilters) =>
 
 export const getProfilePendingHighCounts = () =>
   invoke<Record<string, number>>("get_profile_pending_high_counts");
+
+export const reportDevPerf = (report: string) => invoke<void>("dev_perf_report", { report });
 
 export const setWindowTitle = (title: string) => invoke<void>("set_window_title", { title });

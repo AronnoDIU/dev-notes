@@ -1,5 +1,6 @@
-import type { CSSProperties } from "react";
+import { memo, type CSSProperties } from "react";
 import type { Profile } from "../store/types";
+import { PerfProfiler } from "../editor/PerfProfiler";
 
 interface ProfileSwitcherProps {
   profiles: Profile[];
@@ -9,7 +10,48 @@ interface ProfileSwitcherProps {
   onCreate: () => void;
 }
 
-export function ProfileSwitcher({
+interface ProfileTabProps {
+  profile: Profile;
+  index: number;
+  selected: boolean;
+  pendingHighCount: number;
+  onSelect: (profileId: string) => void;
+}
+
+const ProfileTab = memo(function ProfileTab({
+  profile,
+  index,
+  selected,
+  pendingHighCount,
+  onSelect,
+}: ProfileTabProps) {
+  const style = { "--profile-accent": profile.color } as CSSProperties;
+  return (
+    <button
+      className={`profile-tab ${selected ? "is-active" : ""}`}
+      type="button"
+      style={style}
+      aria-current={selected ? "page" : undefined}
+      onClick={() => onSelect(profile.id)}
+      title={`${profile.name} · Ctrl+Alt+${index + 1}`}
+    >
+      <span className="profile-icon" aria-hidden="true">
+        {profile.icon}
+      </span>
+      <span>{profile.name}</span>
+      {pendingHighCount > 0 ? (
+        <span
+          className="profile-high-badge"
+          aria-label={`${pendingHighCount} pending high-priority tasks`}
+        >
+          {pendingHighCount}
+        </span>
+      ) : null}
+    </button>
+  );
+});
+
+export const ProfileSwitcher = memo(function ProfileSwitcher({
   profiles,
   selectedProfile,
   pendingHighCounts,
@@ -21,7 +63,8 @@ export function ProfileSwitcher({
     0,
   );
   return (
-    <nav className="profile-switcher" aria-label="Profiles">
+    <PerfProfiler id="badges">
+      <nav className="profile-switcher" aria-label="Profiles">
       <button
         className={`profile-tab all-tab ${selectedProfile === "all" ? "is-active" : ""}`}
         type="button"
@@ -42,38 +85,22 @@ export function ProfileSwitcher({
         ) : null}
       </button>
       <div className="profile-tab-list">
-        {profiles.map((profile) => {
-          const style = { "--profile-accent": profile.color } as CSSProperties;
-          return (
-            <button
-              className={`profile-tab ${selectedProfile === profile.id ? "is-active" : ""}`}
-              key={profile.id}
-              type="button"
-              style={style}
-              aria-current={selectedProfile === profile.id ? "page" : undefined}
-              onClick={() => onSelect(profile.id)}
-              title={`${profile.name} · Ctrl+Alt+${profiles.indexOf(profile) + 1}`}
-            >
-              <span className="profile-icon" aria-hidden="true">
-                {profile.icon}
-              </span>
-              <span>{profile.name}</span>
-              {(pendingHighCounts[profile.id] ?? 0) > 0 ? (
-                <span
-                  className="profile-high-badge"
-                  aria-label={`${pendingHighCounts[profile.id]} pending high-priority tasks`}
-                >
-                  {pendingHighCounts[profile.id]}
-                </span>
-              ) : null}
-            </button>
-          );
-        })}
+        {profiles.map((profile, index) => (
+          <ProfileTab
+            key={profile.id}
+            profile={profile}
+            index={index}
+            selected={selectedProfile === profile.id}
+            pendingHighCount={pendingHighCounts[profile.id] ?? 0}
+            onSelect={onSelect}
+          />
+        ))}
       </div>
       <button className="profile-add" type="button" onClick={onCreate}>
         <span aria-hidden="true">＋</span> New profile
       </button>
       <p className="shortcut-hint">Switch profiles with Ctrl + Alt + 1–9</p>
-    </nav>
+      </nav>
+    </PerfProfiler>
   );
-}
+});

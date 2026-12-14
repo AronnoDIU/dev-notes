@@ -10,7 +10,7 @@ use std::{
 
 use serde::Serialize;
 use tauri::{
-    AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize, State, Window,
+    AppHandle, Emitter, LogicalSize, Manager, Monitor, PhysicalPosition, PhysicalSize, State, Window,
     WindowEvent,
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
@@ -173,6 +173,9 @@ fn geometry_for_state(
 
 pub fn initialize(app: &AppHandle, database: &Database) -> Result<(), String> {
     let mut state = persisted_state(database).map_err(|error| error.to_string())?;
+    let force_visible =
+        (cfg!(debug_assertions) || std::env::var("VITE_DEV_PERF").as_deref() == Ok("1"))
+            && std::env::var_os("DEV_NOTES_PERF_VISIBLE").is_some();
     let app_handle = app.clone();
     let areas = available_monitor_areas(app)?;
     let area = selected_area(&areas, state.monitor.as_deref())?.clone();
@@ -190,12 +193,44 @@ pub fn initialize(app: &AppHandle, database: &Database) -> Result<(), String> {
         .ok_or_else(|| "The panel window is missing".to_string())?;
     panel::apply_geometry(&panel_window, &state, &area).map_err(|error| error.to_string())?;
     panel::apply_window_level(&panel_window, &state).map_err(|error| error.to_string())?;
-    handle::build(&app_handle, &state, &area).map_err(|error| error.to_string())?;
+    let mut handle_state = state.clone();
+    if force_visible {
+        handle_state.hidden = false;
+    }
+    handle::build(&app_handle, &handle_state, &area).map_err(|error| error.to_string())?;
 
-    if state.hidden {
+    if state.hidden && !force_visible {
         panel_window.hide().map_err(|error| error.to_string())?;
     } else {
         panel_window.show().map_err(|error| error.to_string())?;
+    }
+    if force_visible {
+        panel_window
+            .set_size(LogicalSize::new(460.0, f64::from(state.height)))
+            .map_err(|error| error.to_string())?;
+        panel_window.set_focus().map_err(|error| error.to_string())?;
+        eprintln!(
+            "dev-notes: perf visibility override (saved_hidden={}, visible={})",
+            state.hidden,
+            panel_window.is_visible().unwrap_or(false),
+        );
+        let panel_window = panel_window.clone();
+        let _ = thread::spawn(move || {
+            for _ in 0..10 {
+                thread::sleep(Duration::from_millis(300));
+                if !panel_window.is_visible().unwrap_or(false) {
+                    if let Err(error) = panel_window.show() {
+                        eprintln!("dev-notes: failed to show perf window: {error}");
+                    }
+                    continue;
+                }
+                if let Err(error) = panel_window.set_focus() {
+                    eprintln!("dev-notes: failed to focus perf window: {error}");
+                }
+                return;
+            }
+            eprintln!("dev-notes: perf window did not become visible after retries");
+        });
     }
     if state.autostart {
         app_handle

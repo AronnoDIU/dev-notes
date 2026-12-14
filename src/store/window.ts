@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./tauri";
 
 export type LayoutMode = "full_height" | "floating";
 export type WindowLevel = "always_on_top" | "desktop_widget";

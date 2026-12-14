@@ -1,8 +1,8 @@
 import { Extension } from "@tiptap/core";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { shortcutAction } from "../../shortcuts/registry";
-import { recordTypingSync } from "../devPerf";
+import { recordDecorationBuild, recordTypingSync } from "../devPerf";
 
 export interface GhostContext {
   prefix: string;
@@ -27,12 +27,16 @@ interface GhostResult {
 export interface GhostTextOptions {
   enabled: () => boolean;
   minimumPrefixLength: () => number;
-  request: (prefix: string, previousWord: string | null, requestId: number) => Promise<GhostResult>;
+  request: (prefix: string, previousWord: string | null, requestId: number) => GhostResult;
   dismiss: (word: string) => void;
 }
 
+interface GhostMeta {
+  clear?: boolean;
+  refresh?: boolean;
+}
+
 const ghostTextKey = new PluginKey<GhostPluginState>("ghostText");
-const DEBOUNCE_MS = 250;
 
 function emptyState(documentVersion = 0): GhostPluginState {
   return {
@@ -85,7 +89,7 @@ export function completionContextFromText(
 }
 
 export function refreshGhostText(view: import("@tiptap/pm/view").EditorView) {
-  view.dispatch(view.state.tr.setMeta(ghostTextKey, { clear: true, refresh: true }));
+  view.dispatch(view.state.tr.setMeta(ghostTextKey, { refresh: true } satisfies GhostMeta));
 }
 
 export const GhostText = Extension.create<GhostTextOptions>({
@@ -95,7 +99,7 @@ export const GhostText = Extension.create<GhostTextOptions>({
     return {
       enabled: () => false,
       minimumPrefixLength: () => 2,
-      request: async () => ({ request_id: 0, suggestion: null }),
+      request: () => ({ request_id: 0, suggestion: null }),
       dismiss: () => undefined,
     };
   },
@@ -103,53 +107,69 @@ export const GhostText = Extension.create<GhostTextOptions>({
   addProseMirrorPlugins() {
     const options = this.options;
     let activeRequestId = 0;
+    let composing = false;
+    let editorFocused = false;
     return [
       new Plugin<GhostPluginState>({
         key: ghostTextKey,
         state: {
           init: () => emptyState(),
           apply: (transaction, previous, _oldState, nextState) => {
-            const meta = transaction.getMeta(ghostTextKey) as
-              | (Omit<GhostPluginState, "decorations"> & { clear?: boolean; refresh?: boolean })
-              | undefined;
-            if (meta) {
-              if (meta.clear) {
-                return emptyState(previous.documentVersion + Number(meta.refresh));
-              }
-              if (meta.requestId !== activeRequestId) {
-                return emptyState(previous.documentVersion);
-              }
-              const suffix = ghostSuffix(meta.context, meta.suggestion);
-              if (!suffix || nextState.selection.from !== meta.position) {
-                return emptyState(previous.documentVersion);
-              }
-              const decoration = Decoration.widget(
-                meta.position,
-                () => {
-                  const ghost = document.createElement("span");
-                  ghost.className = "ghost-text";
-                  ghost.setAttribute("aria-hidden", "true");
-                  ghost.textContent = suffix;
-                  return ghost;
-                },
-                { side: 1, key: `ghost-${meta.requestId}` },
-              );
+            const meta = transaction.getMeta(ghostTextKey) as GhostMeta | undefined;
+            const documentVersion = previous.documentVersion + Number(transaction.docChanged);
+            if (meta?.clear && !meta.refresh) return emptyState(documentVersion);
+            if (!transaction.docChanged && !transaction.selectionSet && !meta?.refresh) {
               return {
-                decorations: DecorationSet.create(nextState.doc, [decoration]),
-                suggestion: meta.suggestion,
-                context: meta.context,
-                position: meta.position,
-                requestId: meta.requestId,
-                documentVersion: previous.documentVersion,
+                ...previous,
+                decorations: previous.decorations.map(transaction.mapping, nextState.doc),
               };
             }
-            if (transaction.docChanged || transaction.selectionSet) {
-              return emptyState(previous.documentVersion + Number(transaction.docChanged));
+
+            const startedAt = performance.now();
+            const requestId = ++activeRequestId;
+            let next = emptyState(documentVersion);
+            const enabled = options.enabled();
+            const context =
+              editorFocused && !composing && enabled
+                ? getGhostContext(nextState, options.minimumPrefixLength(), editorFocused)
+                : null;
+            let suggestion: string | null = null;
+            let suffix: string | null = null;
+            if (context) {
+              suggestion = options.request(
+                context.prefix,
+                context.previousWord,
+                requestId,
+              ).suggestion;
+              suffix = ghostSuffix(context, suggestion);
             }
-            return {
-              ...previous,
-              decorations: previous.decorations.map(transaction.mapping, nextState.doc),
-            };
+            if (context) {
+              if (suffix && suggestion !== context.prefix) {
+                const position = nextState.selection.from;
+                const decoration = Decoration.widget(
+                  position,
+                  () => {
+                    const ghost = document.createElement("span");
+                    ghost.className = "ghost-text";
+                    ghost.setAttribute("aria-hidden", "true");
+                    ghost.textContent = suffix;
+                    return ghost;
+                  },
+                  { side: 1, key: `ghost-${requestId}` },
+                );
+                recordDecorationBuild("ghost-text", 1);
+                next = {
+                  decorations: DecorationSet.create(nextState.doc, [decoration]),
+                  suggestion,
+                  context,
+                  position,
+                  requestId,
+                  documentVersion,
+                };
+              }
+            }
+            recordTypingSync("autocomplete", performance.now() - startedAt);
+            return next;
           },
         },
         props: {
@@ -178,112 +198,40 @@ export const GhostText = Extension.create<GhostTextOptions>({
             }
             return false;
           },
-          handleDOMEvents: {
-            blur: (view) => {
-              activeRequestId += 1;
-              view.dispatch(view.state.tr.setMeta(ghostTextKey, { clear: true }));
-              return false;
-            },
-            compositionstart: (view) => {
-              activeRequestId += 1;
-              view.dispatch(view.state.tr.setMeta(ghostTextKey, { clear: true }));
-              return false;
-            },
-          },
         },
         view: (initialView) => {
           let view = initialView;
-          let timer: number | null = null;
-          let composing = false;
-          const schedule = (currentView: typeof view) => {
-            const schedulingStartedAt = performance.now();
-            if (timer !== null) window.clearTimeout(timer);
-            timer = null;
-            activeRequestId += 1;
-            const requestId = activeRequestId;
-            const queuedAt = performance.now();
-            if (composing || !currentView.hasFocus()) {
-              recordTypingSync("autocomplete", performance.now() - schedulingStartedAt);
-              return;
-            }
-            timer = window.setTimeout(() => {
-              timer = null;
-              const contextStartedAt = performance.now();
-              const context =
-                options.enabled() && !composing && currentView.hasFocus()
-                  ? getGhostContext(currentView, options.minimumPrefixLength())
-                  : null;
-              const syncMs = performance.now() - contextStartedAt;
-              const debounceMs = performance.now() - queuedAt;
-              if (!context || composing || !currentView.hasFocus()) return;
-              const requestStartedAt = performance.now();
-              void options
-                .request(context.prefix, context.previousWord, requestId)
-                .then((response) => {
-                  if (requestId !== activeRequestId || response.request_id !== requestId) return;
-                  const suggestion = response.suggestion;
-                  if (!suggestion || suggestion === context.prefix) return;
-                  const position = currentView.state.selection.from;
-                  currentView.dispatch(
-                    currentView.state.tr.setMeta(ghostTextKey, {
-                      suggestion,
-                      context,
-                      position,
-                      requestId,
-                    }),
-                  );
-                  if (import.meta.env.DEV) {
-                    console.debug("[DEV_PERF] autocomplete.request", {
-                      syncMs: Number(syncMs.toFixed(3)),
-                      debounceMs: Number(debounceMs.toFixed(3)),
-                      requestMs: Number((performance.now() - requestStartedAt).toFixed(3)),
-                      visible: Boolean(ghostTextKey.getState(currentView.state)?.suggestion),
-                    });
-                  }
-                })
-                .catch((error: unknown) => {
-                  if (requestId === activeRequestId && import.meta.env.DEV) {
-                    console.debug("[DEV_PERF] autocomplete.error", String(error));
-                  }
-                });
-            }, DEBOUNCE_MS);
-            recordTypingSync("autocomplete", performance.now() - schedulingStartedAt);
-          };
+          editorFocused = view.hasFocus();
           const onCompositionStart = () => {
             composing = true;
             activeRequestId += 1;
-            if (timer !== null) window.clearTimeout(timer);
-            timer = null;
+            view.dispatch(view.state.tr.setMeta(ghostTextKey, { clear: true } satisfies GhostMeta));
           };
           const onCompositionEnd = () => {
             composing = false;
-            schedule(view);
+            view.dispatch(view.state.tr.setMeta(ghostTextKey, { refresh: true } satisfies GhostMeta));
           };
           const onBlur = () => {
+            editorFocused = false;
             activeRequestId += 1;
-            if (timer !== null) window.clearTimeout(timer);
-            timer = null;
+            view.dispatch(view.state.tr.setMeta(ghostTextKey, { clear: true } satisfies GhostMeta));
           };
-          const onFocus = () => schedule(view);
+          const onFocus = () => {
+            editorFocused = true;
+            view.dispatch(view.state.tr.setMeta(ghostTextKey, { refresh: true } satisfies GhostMeta));
+          };
           view.dom.addEventListener("compositionstart", onCompositionStart);
           view.dom.addEventListener("compositionend", onCompositionEnd);
           view.dom.addEventListener("focus", onFocus);
           view.dom.addEventListener("blur", onBlur);
           return {
-            update(nextView, previousState) {
+            update(nextView) {
               view = nextView;
-              const nextPluginState = ghostTextKey.getState(nextView.state);
-              const previousPluginState = ghostTextKey.getState(previousState);
-              if (
-                nextPluginState?.documentVersion !== previousPluginState?.documentVersion ||
-                !nextView.state.selection.eq(previousState.selection)
-              ) {
-                schedule(nextView);
-              }
             },
             destroy() {
               activeRequestId += 1;
-              if (timer !== null) window.clearTimeout(timer);
+              composing = false;
+              editorFocused = false;
               view.dom.removeEventListener("compositionstart", onCompositionStart);
               view.dom.removeEventListener("compositionend", onCompositionEnd);
               view.dom.removeEventListener("focus", onFocus);
@@ -296,9 +244,9 @@ export const GhostText = Extension.create<GhostTextOptions>({
   },
 });
 
-function getGhostContext(view: import("@tiptap/pm/view").EditorView, minimumPrefixLength: number) {
-  const { selection } = view.state;
-  if (!selection.empty || !view.hasFocus()) return null;
+function getGhostContext(state: EditorState, minimumPrefixLength: number, hasFocus: boolean) {
+  const { selection } = state;
+  if (!selection.empty || !hasFocus) return null;
   const { $from } = selection;
   if (
     $from.parent.type.spec.code ||

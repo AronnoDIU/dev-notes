@@ -1,39 +1,222 @@
-import { memo, useLayoutEffect, useMemo, useRef } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { TaskTextEditor } from "../editor/TaskTextEditor";
+import { PerfProfiler } from "../editor/PerfProfiler";
+import { TaskEditorStore } from "../editor/taskEditorStore";
 import { sortTasks, taskNumbers } from "../store/ordering";
-import type { Priority, SpellSettings, SuggestionSettings, Task } from "../store/types";
+import type { Priority, Task } from "../store/types";
 
 const priorityNames = ["No priority", "Low priority", "Medium priority", "High priority"];
+const ESTIMATED_TASK_ROW_HEIGHT = 55;
+const VIRTUAL_OVERSCAN_PX = 440;
+
+interface TaskRowProps {
+  task: Task;
+  number: number;
+  position: number;
+  totalTasks: number;
+  isSearchHighlighted: boolean;
+  editorStore: TaskEditorStore;
+  onRowHeight: (taskId: string, height: number) => void;
+  onChange: ChecklistEditorProps["onChange"];
+  onAddTask: ChecklistEditorProps["onAddTask"];
+  onDeleteTask: ChecklistEditorProps["onDeleteTask"];
+  onTaskFocused: ChecklistEditorProps["onTaskFocused"];
+  onActivateTask: (taskId: string, cursorOffset: number | null) => void;
+  onMoveTask: ChecklistEditorProps["onMoveTask"];
+}
+
+const TaskRow = memo(function TaskRow({
+  task,
+  number,
+  position,
+  totalTasks,
+  isSearchHighlighted,
+  editorStore,
+  onRowHeight,
+  onChange,
+  onAddTask,
+  onDeleteTask,
+  onTaskFocused,
+  onActivateTask,
+  onMoveTask,
+}: TaskRowProps) {
+  const taskRowRef = useRef<HTMLDivElement>(null);
+  const editorState = useSyncExternalStore(
+    (listener) => editorStore.subscribe(task.id, listener),
+    () => editorStore.getSnapshot(task.id, task.text),
+    () => editorStore.getSnapshot(task.id, task.text),
+  );
+  const handleTaskBlurred = useCallback(
+    (taskId: string, text: string) => editorStore.blur(taskId, text, task.text),
+    [editorStore, task.text],
+  );
+
+  useLayoutEffect(() => {
+    const row = taskRowRef.current;
+    if (!row) return;
+    const observer = new ResizeObserver(() => {
+      onRowHeight(task.id, row.getBoundingClientRect().height);
+    });
+    observer.observe(row);
+    onRowHeight(task.id, row.getBoundingClientRect().height);
+    return () => observer.disconnect();
+  }, [onRowHeight, task.id]);
+
+  useEffect(() => {
+    if (!editorState.active) return;
+    const frame = window.requestAnimationFrame(() => {
+      taskRowRef.current?.querySelector<HTMLElement>(".ProseMirror")?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [editorState.active]);
+
+  return (
+    <div
+      className={`task-row ${task.done ? "is-done" : ""} ${isSearchHighlighted ? "is-search-highlight" : ""}`}
+      data-task-id={task.id}
+      role="listitem"
+      aria-posinset={position}
+      aria-setsize={totalTasks}
+      ref={taskRowRef}
+    >
+      <button
+        className="task-checkbox"
+        type="button"
+        aria-pressed={task.done}
+        aria-label={task.done ? "Mark task as not done" : "Mark task as done"}
+        onClick={() => onChange(task.id, { done: !task.done }, true)}
+      >
+        {task.done ? <span aria-hidden="true">✓</span> : null}
+      </button>
+      <span className="task-number" aria-label={`Task ${number}`}>
+        {number}.
+      </span>
+      {editorState.active ? (
+        <TaskTextEditor
+          taskId={task.id}
+          text={editorState.text}
+          number={number}
+          focusWhenCreated={editorState.active}
+          initialCursorOffset={editorState.cursorOffset}
+          onTextChange={(taskId, text, persistNow) => onChange(taskId, { text }, persistNow)}
+          onAddTask={onAddTask}
+          onFocused={onTaskFocused}
+          onBlurred={handleTaskBlurred}
+          suggestionIndexVersion={editorState.suggestionIndexVersion}
+          suggestionSettings={editorState.suggestionSettings}
+          spellSettings={editorState.spellSettings}
+          onPriorityChange={(taskId, priority) => onChange(taskId, { priority }, true)}
+          onToggleDone={(taskId) => onChange(taskId, { done: !task.done }, true)}
+          onMoveTask={onMoveTask}
+        />
+      ) : (
+        <div
+          className="task-text task-text-preview"
+          role="textbox"
+          aria-readonly="true"
+          aria-label={`Task ${number} text`}
+          tabIndex={0}
+          onClick={(event) =>
+            onActivateTask(
+              task.id,
+              textOffsetAtPoint(event.currentTarget, event.clientX, event.clientY),
+            )
+          }
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" && event.key !== " ") return;
+            event.preventDefault();
+            onActivateTask(task.id, null);
+          }}
+        >
+          {editorState.text}
+        </div>
+      )}
+      <button
+        className={`priority-chip priority-${task.priority}`}
+        type="button"
+        aria-label={`${priorityNames[task.priority]}; click to change`}
+        title={`${priorityNames[task.priority]} · Ctrl+1/2/3`}
+        onClick={() => onChange(task.id, { priority: ((task.priority + 1) % 4) as Priority }, true)}
+      >
+        <span className="priority-mark" aria-hidden="true" />
+        {task.priority === 0
+          ? "Priority"
+          : priorityNames[task.priority].replace(" priority", "")}
+      </button>
+      <button
+        className="task-delete"
+        type="button"
+        aria-label="Delete task"
+        title="Delete task"
+        onClick={() => onDeleteTask(task.id)}
+      >
+        ×
+      </button>
+    </div>
+  );
+});
 
 interface ChecklistEditorProps {
   tasks: Task[];
+  editorStore: TaskEditorStore;
   onChange: (taskId: string, patch: Partial<Task>, persistNow?: boolean) => void;
   onAddTask: (taskId?: string) => void;
   onDeleteTask: (taskId: string) => void;
   focusTaskId: string | null;
   onTaskFocused: (taskId: string) => void;
   onMoveTask: (taskId: string, direction: "up" | "down") => void;
-  suggestionSettings: SuggestionSettings;
-  spellSettings: SpellSettings;
   sortMode: "priority" | "updated";
   highlightedTaskId: string | null;
 }
 
+interface VirtualTaskLayout {
+  offsets: number[];
+  heights: number[];
+  totalHeight: number;
+}
+
+function findTaskIndex(layout: VirtualTaskLayout, offset: number) {
+  let low = 0;
+  let high = layout.offsets.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (layout.offsets[middle] + layout.heights[middle] <= offset) low = middle + 1;
+    else high = middle;
+  }
+  return Math.min(low, Math.max(0, layout.offsets.length - 1));
+}
+
 export const ChecklistEditor = memo(function ChecklistEditor({
   tasks,
+  editorStore,
   onChange,
   onAddTask,
   onDeleteTask,
   focusTaskId,
   onTaskFocused,
   onMoveTask,
-  suggestionSettings,
-  spellSettings,
   sortMode,
   highlightedTaskId,
 }: ChecklistEditorProps) {
   const checklistRef = useRef<HTMLDivElement>(null);
+  const taskListRef = useRef<HTMLDivElement>(null);
+  const scrollContainer = useRef<HTMLElement | null>(null);
   const previousPositions = useRef(new Map<string, number>());
+  const rowHeights = useRef(new Map<string, number>());
+  const rowIndexesRef = useRef(new Map<string, number>());
+  const layoutUpdateFrame = useRef<number | null>(null);
+  const [layoutVersion, setLayoutVersion] = useState(0);
+  const [visibleRange, setVisibleRange] = useState({ start: 0, end: 24 });
+  const visibleRangeRef = useRef(visibleRange);
   const orderedTasks = useMemo(
     () =>
       sortMode === "updated"
@@ -44,6 +227,134 @@ export const ChecklistEditor = memo(function ChecklistEditor({
     [sortMode, tasks],
   );
   const numbers = useMemo(() => taskNumbers(orderedTasks), [orderedTasks]);
+  const orderedTaskIds = useMemo(() => orderedTasks.map((task) => task.id).join("\u0000"), [orderedTasks]);
+  const taskIdSet = useMemo(() => new Set(orderedTasks.map((task) => task.id)), [orderedTasks]);
+  const rowIndexes = useMemo(
+    () => new Map(orderedTasks.map((task, index) => [task.id, index])),
+    [orderedTaskIds],
+  );
+  rowIndexesRef.current = rowIndexes;
+  const virtualLayout = useMemo<VirtualTaskLayout>(() => {
+    const offsets: number[] = [];
+    const heights: number[] = [];
+    let totalHeight = 0;
+    for (const task of orderedTasks) {
+      const height = rowHeights.current.get(task.id) ?? ESTIMATED_TASK_ROW_HEIGHT;
+      offsets.push(totalHeight);
+      heights.push(height);
+      totalHeight += height;
+    }
+    return { offsets, heights, totalHeight };
+  }, [orderedTaskIds, layoutVersion]);
+  const virtualLayoutRef = useRef(virtualLayout);
+  virtualLayoutRef.current = virtualLayout;
+  const updateVisibleRange = useCallback(() => {
+    const container = scrollContainer.current;
+    const list = taskListRef.current;
+    const layout = virtualLayoutRef.current;
+    if (!container || !list || layout.offsets.length === 0) return;
+    const listTop =
+      list.getBoundingClientRect().top -
+      container.getBoundingClientRect().top +
+      container.scrollTop;
+    const viewportTop = Math.max(
+      0,
+      container.scrollTop - listTop - VIRTUAL_OVERSCAN_PX,
+    );
+    const viewportBottom = Math.max(
+      viewportTop,
+      container.scrollTop + container.clientHeight - listTop + VIRTUAL_OVERSCAN_PX,
+    );
+    const start = findTaskIndex(layout, viewportTop);
+    const end = Math.min(layout.offsets.length, findTaskIndex(layout, viewportBottom) + 1);
+    const next = { start, end };
+    if (visibleRangeRef.current.start === start && visibleRangeRef.current.end === end) return;
+    visibleRangeRef.current = next;
+    setVisibleRange(next);
+  }, []);
+  const onRowHeight = useCallback((taskId: string, height: number) => {
+    if (!Number.isFinite(height) || height <= 0) return;
+    const previousHeight = rowHeights.current.get(taskId) ?? ESTIMATED_TASK_ROW_HEIGHT;
+    const difference = height - previousHeight;
+    if (Math.abs(difference) < 0.5) return;
+    rowHeights.current.set(taskId, height);
+    const rowIndex = rowIndexesRef.current.get(taskId);
+    if (rowIndex !== undefined && rowIndex < visibleRangeRef.current.start && scrollContainer.current) {
+      scrollContainer.current.scrollTop += difference;
+    }
+    if (layoutUpdateFrame.current !== null) return;
+    layoutUpdateFrame.current = window.requestAnimationFrame(() => {
+      layoutUpdateFrame.current = null;
+      setLayoutVersion((version) => version + 1);
+    });
+  }, []);
+  const activateTask = useCallback(
+    (taskId: string, cursorOffset: number | null) => editorStore.activate(taskId, cursorOffset),
+    [editorStore],
+  );
+  const handleTaskFocused = useCallback(
+    (taskId: string) => {
+      editorStore.focus(taskId);
+      onTaskFocused(taskId);
+    },
+    [editorStore, onTaskFocused],
+  );
+  useLayoutEffect(() => {
+    editorStore.prune(taskIdSet);
+    if (!focusTaskId || !taskIdSet.has(focusTaskId)) return;
+    const index = rowIndexes.get(focusTaskId);
+    const container = scrollContainer.current;
+    const list = taskListRef.current;
+    if (index !== undefined && container && list) {
+      const listTop =
+        list.getBoundingClientRect().top -
+        container.getBoundingClientRect().top +
+        container.scrollTop;
+      container.scrollTop = Math.max(
+        0,
+        listTop + virtualLayout.offsets[index] - VIRTUAL_OVERSCAN_PX / 2,
+      );
+      updateVisibleRange();
+    }
+    editorStore.activate(focusTaskId, null);
+  }, [editorStore, focusTaskId, rowIndexes, taskIdSet, updateVisibleRange, virtualLayout]);
+
+  useEffect(() => {
+    const container = checklistRef.current?.closest<HTMLElement>(".workspace");
+    if (!container) return;
+    scrollContainer.current = container;
+    let frame = 0;
+    const scheduleUpdate = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        updateVisibleRange();
+      });
+    };
+    const observer = new ResizeObserver(scheduleUpdate);
+    observer.observe(container);
+    container.addEventListener("scroll", scheduleUpdate, { passive: true });
+    updateVisibleRange();
+    return () => {
+      observer.disconnect();
+      container.removeEventListener("scroll", scheduleUpdate);
+      if (frame) window.cancelAnimationFrame(frame);
+      scrollContainer.current = null;
+    };
+  }, [updateVisibleRange]);
+
+  useLayoutEffect(() => {
+    updateVisibleRange();
+  }, [layoutVersion, orderedTaskIds, updateVisibleRange]);
+
+  useEffect(
+    () => () => {
+      if (layoutUpdateFrame.current !== null) {
+        window.cancelAnimationFrame(layoutUpdateFrame.current);
+      }
+    },
+    [],
+  );
 
   useLayoutEffect(() => {
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -63,70 +374,67 @@ export const ChecklistEditor = memo(function ChecklistEditor({
       nextPositions.set(taskId, top);
     });
     previousPositions.current = nextPositions;
-  }, [orderedTasks]);
+  }, [orderedTaskIds]);
 
   return (
-    <div className="checklist" aria-label="Tasks" ref={checklistRef}>
-      {orderedTasks.map((task) => (
-        <div
-          className={`task-row ${task.done ? "is-done" : ""} ${highlightedTaskId === task.id ? "is-search-highlight" : ""}`}
-          data-task-id={task.id}
-          key={task.id}
-        >
-          <button
-            className="task-checkbox"
-            type="button"
-            aria-pressed={task.done}
-            aria-label={task.done ? "Mark task as not done" : "Mark task as done"}
-            onClick={() => onChange(task.id, { done: !task.done }, true)}
-          >
-            {task.done ? <span aria-hidden="true">✓</span> : null}
-          </button>
-          <span className="task-number" aria-label={`Task ${numbers[task.id]}`}>
-            {numbers[task.id]}.
-          </span>
-          <TaskTextEditor
-            taskId={task.id}
-            text={task.text}
-            number={numbers[task.id]}
-            focusWhenCreated={focusTaskId === task.id}
-            onTextChange={(taskId, text, persistNow) => onChange(taskId, { text }, persistNow)}
-            onAddTask={onAddTask}
-            onFocused={onTaskFocused}
-            suggestionSettings={suggestionSettings}
-            spellSettings={spellSettings}
-            onPriorityChange={(taskId, priority) => onChange(taskId, { priority }, true)}
-            onToggleDone={(taskId) => onChange(taskId, { done: !task.done }, true)}
-            onMoveTask={onMoveTask}
+    <PerfProfiler id="editor">
+      <div className="checklist" ref={checklistRef}>
+        <div className="task-list-viewport" role="list" aria-label="Tasks" ref={taskListRef}>
+          <div className="task-list-spacer" aria-hidden="true" style={{ height: virtualLayout.offsets[visibleRange.start] ?? 0 }} />
+          {orderedTasks.slice(visibleRange.start, visibleRange.end).map((task, index) => (
+            <TaskRow
+              key={task.id}
+              task={task}
+              number={numbers[task.id]}
+              position={visibleRange.start + index + 1}
+              totalTasks={orderedTasks.length}
+              isSearchHighlighted={highlightedTaskId === task.id}
+              editorStore={editorStore}
+              onRowHeight={onRowHeight}
+              onChange={onChange}
+              onAddTask={onAddTask}
+              onDeleteTask={onDeleteTask}
+              onTaskFocused={handleTaskFocused}
+              onActivateTask={activateTask}
+              onMoveTask={onMoveTask}
+            />
+          ))}
+          <div
+            className="task-list-spacer"
+            aria-hidden="true"
+            style={{
+              height: Math.max(
+                0,
+                virtualLayout.totalHeight -
+                  (virtualLayout.offsets[visibleRange.end] ?? virtualLayout.totalHeight),
+              ),
+            }}
           />
-          <button
-            className={`priority-chip priority-${task.priority}`}
-            type="button"
-            aria-label={`${priorityNames[task.priority]}; click to change`}
-            title={`${priorityNames[task.priority]} · Ctrl+1/2/3`}
-            onClick={() =>
-              onChange(task.id, { priority: ((task.priority + 1) % 4) as Priority }, true)
-            }
-          >
-            <span className="priority-mark" aria-hidden="true" />
-            {task.priority === 0
-              ? "Priority"
-              : priorityNames[task.priority].replace(" priority", "")}
-          </button>
-          <button
-            className="task-delete"
-            type="button"
-            aria-label="Delete task"
-            title="Delete task"
-            onClick={() => onDeleteTask(task.id)}
-          >
-            ×
-          </button>
         </div>
-      ))}
-      <button className="add-task-button" type="button" onClick={() => onAddTask()}>
-        <span aria-hidden="true">＋</span> Add a task
-      </button>
-    </div>
+        <button className="add-task-button" type="button" onClick={() => onAddTask()}>
+          <span aria-hidden="true">＋</span> Add a task
+        </button>
+      </div>
+    </PerfProfiler>
   );
 });
+
+function textOffsetAtPoint(element: HTMLElement, x: number, y: number): number | null {
+  const caretDocument = document as Document & {
+    caretPositionFromPoint?: (
+      x: number,
+      y: number,
+    ) => { offsetNode: Node; offset: number } | null;
+    caretRangeFromPoint?: (x: number, y: number) => Range | null;
+  };
+  const caretPosition = caretDocument.caretPositionFromPoint?.(x, y);
+  const caretRange = caretPosition ? null : caretDocument.caretRangeFromPoint?.(x, y);
+  const node = caretPosition?.offsetNode ?? caretRange?.startContainer;
+  const offset = caretPosition?.offset ?? caretRange?.startOffset;
+  if (!node || offset === undefined || !element.contains(node)) return null;
+
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  range.setEnd(node, offset);
+  return range.toString().length;
+}

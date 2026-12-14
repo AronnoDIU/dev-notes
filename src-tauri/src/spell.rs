@@ -146,7 +146,7 @@ pub async fn spell_check_words(
         return Err("Spellcheck batch is too large".to_string());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let started = Instant::now();
+        let _started = Instant::now();
         let state = app.state::<SpellState>();
         let dictionary = state
             .dictionary
@@ -169,7 +169,7 @@ pub async fn spell_check_words(
         eprintln!(
             "DEV_PERF spell.check_batch words={} elapsed_us={}",
             unique.len(),
-            started.elapsed().as_micros()
+            _started.elapsed().as_micros()
         );
         Ok(results)
     })
