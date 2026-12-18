@@ -8,7 +8,6 @@ import type {
   SearchResponse,
   SuggestionIndexSnapshot,
   SpellSettings,
-  SuggestionResponse,
   SuggestionSettings,
   Task,
 } from "./types";
@@ -47,6 +46,19 @@ export const listTasks = (noteId: string) => invoke<Task[]>("list_tasks", { note
 export const createTask = (noteId: string, text: string, position: number, priority = 0) =>
   invoke<Task>("create_task", { noteId, text, position, priority });
 
+export interface InsertedTask {
+  task: Task;
+  shifted: Array<{ id: string; position: number; updated_at: number }>;
+}
+
+/** Creates a task below `afterTaskId` (or at the end) and shifts peers in one transaction. */
+export const insertTask = (
+  noteId: string,
+  text: string,
+  afterTaskId: string | null,
+  priority: Priority = 0,
+) => invoke<InsertedTask>("insert_task", { noteId, text, afterTaskId, priority });
+
 export const updateTask = (task: Task) =>
   invoke<Task>("update_task", {
     taskId: task.id,
@@ -57,13 +69,6 @@ export const updateTask = (task: Task) =>
   });
 
 export const deleteTask = (taskId: string) => invoke<void>("delete_task", { taskId });
-
-export const suggestCompletion = (prefix: string, previousWord: string | null, requestId: number) =>
-  invoke<SuggestionResponse>("suggest_completion", {
-    prefix,
-    previousWord,
-    requestId,
-  });
 
 export const dismissSuggestion = (word: string) => invoke<void>("dismiss_suggestion", { word });
 

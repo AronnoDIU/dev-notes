@@ -496,6 +496,31 @@ async function s9Scroll(personal: string): Promise<ScenarioResult> {
   return finish("S9 scroll (1000 tasks)");
 }
 
+async function s11EnterNewTask(personal: string): Promise<ScenarioResult> {
+  await openNote(personal, fixtureTitle(1000));
+  const editor = await activateFirstTask();
+  const created: string[] = [];
+  perf().begin("S11 enter");
+  for (let index = 0; index < 5; index += 1) {
+    const before = new Set($$<HTMLElement>(".task-row").map((row) => row.dataset.taskId));
+    const current = window.__DEV_PERF_EDITOR__?.editor ?? editor;
+    const startedAt = performance.now();
+    key(current.view.dom, "Enter");
+    // Done when a new row exists and its editor has focus.
+    const row = await waitFor(() => {
+      const focused = document.activeElement?.closest<HTMLElement>(".task-row");
+      return focused && !before.has(focused.dataset.taskId) ? focused : null;
+    });
+    await perf().measureNextPaint("enter-new-task", startedAt);
+    created.push(row.dataset.taskId ?? "");
+    await sleep(300);
+  }
+  const result = finish("S11 Enter inserts task (1000 tasks)");
+  for (const taskId of created) await invoke("delete_task", { taskId });
+  await showSidebar();
+  return result;
+}
+
 export async function runHarness(options: HarnessOptions = {}): Promise<HarnessResult> {
   const errors: string[] = [];
   const results: ScenarioResult[] = [];
@@ -516,6 +541,7 @@ export async function runHarness(options: HarnessOptions = {}): Promise<HarnessR
     ["S7", () => s7HideShow()],
     ["S8", () => s8Resize()],
     ["S9", () => s9Scroll(personal.name)],
+    ["S11", () => s11EnterNewTask(personal.name)],
   ];
   for (const [id, step] of steps) {
     if (!wanted(id)) continue;
@@ -524,7 +550,11 @@ export async function runHarness(options: HarnessOptions = {}): Promise<HarnessR
       results.push(...(Array.isArray(result) ? result : [result]));
     } catch (error) {
       perf().end();
-      errors.push(`${id}: ${String(error)}`);
+      const overlay = $(".search-overlay, .settings-screen, .phase2-overlay");
+      const snapshot = (overlay ?? $(".app-shell"))?.textContent
+        ?.replace(/\s+/gu, " ")
+        .slice(0, 300);
+      errors.push(`${id}: ${String(error)} | DOM: ${snapshot ?? "none"}`);
       console.error("[PERF_HARNESS]", id, error);
     }
     await sleep(300);

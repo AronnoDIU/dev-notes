@@ -102,6 +102,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             notes::delete_note,
             tasks::list_tasks,
             tasks::create_task,
+            tasks::insert_task,
             tasks::update_task,
             tasks::delete_task,
             suggest::suggest_completion,

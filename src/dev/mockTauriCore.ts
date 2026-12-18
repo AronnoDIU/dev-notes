@@ -163,6 +163,26 @@ function handle(command: string, args: Args): unknown {
       tasks.push(task);
       return task;
     }
+    case "insert_task": {
+      requireNote(args.noteId);
+      const anchor = args.afterTaskId ? requireTask(args.afterTaskId) : null;
+      const priority = (anchor?.priority ?? Number(args.priority ?? 0)) as Priority;
+      const noteTasks = activeTasks().filter((task) => task.note_id === args.noteId);
+      const position = anchor
+        ? anchor.position + 1
+        : Math.max(-1, ...noteTasks.map((task) => task.position)) + 1;
+      const shifted = anchor
+        ? noteTasks
+            .filter((task) => task.priority === priority && !task.done && task.position >= position)
+            .map((task) => {
+              task.position += 1;
+              task.updated_at = nowSeconds();
+              return { id: task.id, position: task.position, updated_at: task.updated_at };
+            })
+        : [];
+      const task = handle("create_task", { ...args, priority, position }) as Task;
+      return { task, shifted };
+    }
     case "update_task": {
       const task = requireTask(args.taskId);
       const done = Boolean(args.done);

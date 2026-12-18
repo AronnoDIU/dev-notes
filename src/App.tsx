@@ -26,6 +26,7 @@ import {
   createNote,
   createProfile,
   createTask,
+  insertTask,
   deleteNote,
   deleteTask,
   getAllViewFilters,
@@ -597,62 +598,32 @@ function WorkspaceApp() {
   const handleCreateTask = useCallback(
     async (afterTaskId?: string) => {
       if (!activeNoteId) return;
-      const currentTasks = tasksRef.current;
-      const currentTask = afterTaskId
-        ? currentTasks.find((task) => task.id === afterTaskId)
-        : undefined;
-      const peerTasks = currentTask
-        ? currentTasks
-            .filter(
-              (task) => task.priority === currentTask.priority && task.done === currentTask.done,
-            )
-            .sort((left, right) => left.position - right.position)
-        : [];
-      const position = currentTask
-        ? currentTask.position + 1
-        : Math.max(-1, ...currentTasks.map((task) => task.position)) + 1;
-      const displaced = peerTasks.filter((task) => task.position >= position);
       try {
-        const task = await createTask(activeNoteId, "", position, currentTask?.priority ?? 0);
+        // One IPC: the backend inserts and shifts later peers in a transaction.
+        const { task, shifted } = await insertTask(activeNoteId, "", afterTaskId ?? null);
         persistedTaskText.current.set(task.id, task.text);
         if (suggestionIndexReady.current) {
           suggestionEngine.replaceDocument(`task:${task.id}`, "", task.text, task.updated_at);
         }
-        const shiftedPositions = new Map(displaced.map((item) => [item.id, item.position + 1]));
-        if (displaced.length > 0) {
-          const shiftedTasks = await Promise.all(
-            displaced.map((item) => updateTask({ ...item, position: item.position + 1 })),
-          );
-          if (suggestionIndexReady.current) {
-            const previousById = new Map(displaced.map((item) => [item.id, item]));
-            for (const shiftedTask of shiftedTasks) {
-              const previous = previousById.get(shiftedTask.id);
-              if (!previous) continue;
-              suggestionEngine.replaceDocument(
-                `task:${shiftedTask.id}`,
-                previous.text,
-                shiftedTask.text,
-                shiftedTask.updated_at,
-              );
-            }
-          }
-        }
+        const shiftedById = new Map(shifted.map((item) => [item.id, item]));
         updateTasks((previous) =>
           orderTaskList([
             ...previous.map((item) => {
-              const nextPosition = shiftedPositions.get(item.id);
-              return nextPosition === undefined ? item : { ...item, position: nextPosition };
+              const moved = shiftedById.get(item.id);
+              return moved
+                ? { ...item, position: moved.position, updated_at: moved.updated_at }
+                : item;
             }),
             task,
           ]),
         );
         setFocusTaskId(task.id);
-        if (task.priority === 3 && !task.done) void refreshPendingHighCounts();
+        adjustHighCount(undefined, task);
       } catch (reason) {
         setError(String(reason));
       }
     },
-    [activeNoteId, orderTaskList, refreshPendingHighCounts, setError, updateTasks],
+    [activeNoteId, adjustHighCount, orderTaskList, setError, updateTasks],
   );
 
   const handleDeleteTask = useCallback(
