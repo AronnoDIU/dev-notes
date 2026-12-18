@@ -68,14 +68,13 @@ export function invoke<T>(command: string, args?: object): Promise<T> {
 
 function invokeNative<T>(command: string, args?: object): Promise<T> {
   recordIpcInvocation(command);
-  const startedAt = performance.now();
   return tauriInvoke<T>(command, args as Record<string, unknown> | undefined).then(
     (value) => {
-      recordIpcResponse(command, performance.now() - startedAt, startedAt);
+      recordIpcResponse(command);
       return value;
     },
     (reason: unknown) => {
-      recordIpcResponse(command, performance.now() - startedAt, startedAt);
+      recordIpcResponse(command);
       throw reason;
     },
   );

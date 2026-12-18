@@ -122,7 +122,7 @@ export const Spellcheck = Extension.create<SpellcheckOptions>({
                     { word: range.word },
                   ),
                 );
-              recordDecorationBuild("spellcheck", next.length);
+              recordDecorationBuild("spellcheck");
               decorations = decorations.add(nextState.doc, next);
             }
             return {

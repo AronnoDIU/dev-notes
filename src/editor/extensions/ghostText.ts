@@ -157,7 +157,7 @@ export const GhostText = Extension.create<GhostTextOptions>({
                   },
                   { side: 1, key: `ghost-${requestId}` },
                 );
-                recordDecorationBuild("ghost-text", 1);
+                recordDecorationBuild("ghost-text");
                 next = {
                   decorations: DecorationSet.create(nextState.doc, [decoration]),
                   suggestion,

@@ -1,12 +1,139 @@
-# Frontend smoothness: measurements and runtime decision
+# Performance notes (living document)
+
+Dedicated performance and design-quality pass, started 2026-12-18. Every change below has a number behind it. Raw harness output lives in `docs/perf-results/<stage>/*.json`; tables are generated with `node scripts/perf/table.mjs`.
+
+## How to measure
+
+| Command                      | What it runs                                                                                           |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `npm run perf`               | Headless Chrome + in-memory mock backend, all scenarios (S1–S9)                                        |
+| `npm run perf -- --headed`   | Same, in a visible Chrome app window on the real display (vsync-accurate)                              |
+| `npm run perf:tauri-dev`     | Debug Tauri binary + Vite, real SQLite in an isolated `XDG_DATA_HOME`                                  |
+| `npm run perf:tauri-release` | Release binary built with `VITE_DEV_PERF=1` (add `--build` to rebuild, `--env KEY=1` for WebKit flags) |
+| `npm run perf:startup`       | S10: release cold/warm start and idle RAM (PSS from `/proc/*/smaps_rollup`)                            |
+
+Add `--check` to fail on the budgets in `scripts/perf/budgets.json`, `--json <file>` to save raw results, `--scenarios S1,S5` to run a subset.
+
+The instrumentation (`src/editor/devPerf.ts`, `src/dev/perf/*`, `src/dev/mock*`) is enabled only when `import.meta.env.DEV` is true or the build sets `VITE_DEV_PERF=1`, and at runtime only with `?devPerf=1` (or `VITE_DEV_PERF=1`). In a normal production build every hook body is behind a compile-time `false` and the harness, mock and startup modules are never imported.
+
+### What the numbers mean
+
+- **Frames**: `requestAnimationFrame` deltas during a scenario capture. `>16.7/>33/>50` count deltas over those thresholds. `dropped` counts missed vsyncs relative to the measured refresh interval. It is only meaningful when rAF is vsync-locked; see the WebKit flag results.
+- **Key-to-paint**: time from the input (or the programmatic action) to the first task that runs after the next rendering update (rAF, then a `MessageChannel` message). This is the standard proxy when presentation timestamps are unavailable. For trusted physical/XTest input it starts at `event.timeStamp`.
+- **Typing (S1)** is driven through ProseMirror's own text-input path (`handleTextInput` props, then `insertText`) at ~33 characters/s. That skips the DOM `beforeinput`/mutation step a physical keypress adds.
+- **Long tasks**: Chrome reports them (`longtask` entry type) and the harness labels each with the overlapping spans (ProseMirror dispatch, React commit, decoration build, IPC callback). **WebKitGTK 2.52 does not support `longtask` or `long-animation-frame`**, so for Tauri the proxies are frames over 50 ms and spans over 16 ms (`slowSpans`).
+- **React commits** come from `<Profiler>`. Production React disables profiling, so commit counts are reported from dev/Chrome runs only (release shows 0 by construction).
+
+## Environment (recorded 2026-12-18)
+
+| Fact                | Value                                                                                                                                                                                                                                                                                                                  |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OS / session        | Ubuntu 26.04, GNOME on Wayland (`XDG_SESSION_TYPE=wayland`), app forced to XWayland by `GDK_BACKEND=x11` (`src-tauri/src/main.rs`)                                                                                                                                                                                     |
+| GPU / renderer      | `glxinfo -B`: NVIDIA GeForce RTX 3050, driver 595.112.07, direct rendering: yes. **Hardware GL, not llvmpipe.**                                                                                                                                                                                                        |
+| WebKitGTK           | `libwebkit2gtk-4.1-0` 2.52.6 (UA: AppleWebKit/605.1.15)                                                                                                                                                                                                                                                                |
+| XWayland            | 24.1.10                                                                                                                                                                                                                                                                                                                |
+| Display             | DP-1 2560×1440 @ **74.84 Hz** (13.36 ms frame budget), scale 100% (`devicePixelRatio` 1). Mutter features: `scale-monitor-framebuffer`, `xwayland-native-scaling`. Only one display/scale was available; 125/150/200% were not tested (changing the desktop scale is outside this task's remit).                       |
+| Chrome (comparison) | 159.0, same display                                                                                                                                                                                                                                                                                                    |
+| CPU / RAM           | 32 threads, 63 GB                                                                                                                                                                                                                                                                                                      |
+| Machine limit found | `fs.inotify.max_user_instances=128` is exhausted by other software, so Vite and the Tauri CLI watchers fail with EMFILE. The perf runner therefore uses polling Vite and runs `cargo run`/`cargo build --release --features tauri/custom-protocol` directly (exactly what `tauri dev` / `tauri build --no-bundle` do). |
+
+## Budgets
+
+| Budget                                      | Target                                                                              |
+| ------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Typing, toggle, priority, profile switch    | key-to-paint p95 ≤ 50 ms; frame p95 ≤ 16.7 ms; no long tasks > 50 ms, at 1000 tasks |
+| Hide/show slide, settings changes, overlays | no dropped frames                                                                   |
+| Resize drag                                 | no stalls; persisted only on resize end                                             |
+| Cold start (release)                        | ≤ 1.0 s to first interactive, no flash                                              |
+| Search                                      | results ≤ ~100 ms after last keystroke at 10k tasks                                 |
+
+## Stage 0: baseline (commit `perf: add scripted performance harness`)
+
+### Headline findings
+
+1. **The duplicate autocomplete IPC no longer exists.** Typing 200 characters makes **0 IPC calls per keystroke**. The whole burst produces one debounced `update_task` (plus one `spell_check_words` when a new word appears), i.e. 0.005–0.01 IPC per character. The per-keystroke `suggest_completion` call was replaced in `70a8bba` by the in-memory `suggestionEngine` (`src/editor/suggestionEngine.ts`), called synchronously from `src/editor/extensions/ghostText.ts` plugin `apply`. The Rust `autocomplete.query` timing line no longer exists. The only remaining frontend reference was the dead `suggestCompletion` wrapper in `src/store/ipc.ts` (no callers). The "2–4 queries per keystroke" evidence predates that commit.
+2. **WebKitGTK paces rAF at ~60 Hz on this 74.84 Hz display; Chrome paces at 75 Hz.** Same machine, same scenarios: Tauri frame p50 is 16 ms, headed Chrome 13.3 ms with zero deltas over 16.7 ms. Against its own 60 Hz cadence WebKit drops essentially nothing (max ≤ 21 ms in every release scenario). So the app is at most one 60 Hz frame behind on screen, and the 75 Hz cadence is unreachable in WebKitGTK/XWayland whatever the app does.
+3. **Typing meets budget in the release build at 1000 tasks**: key-to-paint p95 17–18 ms, frame max 17 ms, zero frames over 33 ms, no slow spans.
+4. **Misses**:
+   - **Search** returns results 156–170 ms after the last keystroke (budget ~100 ms). Most of that is the 150 ms debounce in `src/search/SearchOverlay.tsx`; the backend query is sub-millisecond.
+   - **First open of Settings (91 ms) and of Ctrl+K (51 ms)** in WebKit. Later opens take 5–8 ms. Chrome's first open is 6–8 ms, so this is WebKit's cold style/layout of a newly mounted subtree.
+   - **Cold start ≈ 0.99 s to first paint, ≈ 1.05 s to interactive**: about 410 ms before the webview's JS starts, 80 ms for React content, then about 500 ms until the first composited frame.
+   - **React still commits during typing** (Chrome dev: 0.29–0.41 commits per character on `editor` + `app-shell`). Target is 0. Investigated in Stage 2.
+5. **WebKit flags change the measurement, not the smoothness.** `WEBKIT_DISABLE_DMABUF_RENDERER=1` and `WEBKIT_DISABLE_COMPOSITING_MODE=1` each make rAF fire unsynchronized to vsync (p50 3–8 ms). That makes the paint proxy read 2–5 ms because "after paint" no longer waits for a compositor frame. Frame p95/max stay at 16–17 ms, and there's no evidence of earlier on-screen presentation. They do lower memory (web process PSS 140–158 MB vs 207 MB). **Not adopted**; see Stage 3.
+
+### S1–S9 (dev and release Tauri, headed Chrome)
+
+| Runtime              | Scenario                           | Frame p50/p95/p99/max ms | >16.7/>33/>50 | Key-to-paint p50/p95/max ms                                                             | IPC            | React commits  |
+| -------------------- | ---------------------------------- | ------------------------ | ------------- | --------------------------------------------------------------------------------------- | -------------- | -------------- |
+| chrome-headed (mock) | S1 typing (10 tasks)               | 13.3/13.4/13.5/13.6      | 0/0/0         | type 6.8/13/13.6; tab-accept 13.3/13.4/13.4                                             | 2 (0.01/char)  | 58 (0.29/char) |
+| chrome-headed (mock) | S1 typing (200 tasks)              | 13.3/13.4/13.5/13.5      | 0/0/0         | type 7/13.1/13.7; tab-accept 13.4/13.6/13.6                                             | 1 (0.005/char) | 78 (0.39/char) |
+| chrome-headed (mock) | S1 typing (1000 tasks)             | 13.3/13.4/13.5/13.5      | 0/0/0         | type 6.9/13.1/13.7; tab-accept 13.5/13.5/13.5                                           | 1 (0.005/char) | 82 (0.41/char) |
+| chrome-headed (mock) | S2 checkbox toggle (200 tasks)     | 13.3/13.4/13.5/13.6      | 0/0/0         | checkbox 7.8/12.4/12.4                                                                  | 20             | 62             |
+| chrome-headed (mock) | S3 priority change (200 tasks)     | 13.3/13.4/13.5/13.5      | 0/0/0         | priority 10.5/11.7/11.7                                                                 | 8              | 30             |
+| chrome-headed (mock) | S4 profile switch + All view       | 13.3/13.4/13.5/13.5      | 0/0/0         | profile-switch 7/13.2/13.2; all-view-open 9.8/9.8/9.8; filter-change 12.5/15.1/15.1     | 32             | 166            |
+| chrome-headed (mock) | S5 Ctrl+K search (10k corpus)      | 13.3/13.4/13.5/13.5      | 0/0/0         | ctrl-k-open 5.3/6/6; search-results 173.6/176.8/176.8; overlay-close 2.2/3.3/3.3        | 3              | 195            |
+| chrome-headed (mock) | S6 settings open/change/close      | 13.3/13.4/13.5/13.5      | 0/0/0         | settings-open 6.5/7.8/7.8; settings-change 8.6/10.4/10.5; settings-close 10.1/10.2/10.2 | 20             | 70             |
+| chrome-headed (mock) | S7 hide (slide out)                | 13.3/13.4/13.5/13.5      | 0/0/0         | –                                                                                       | 1              | 2              |
+| chrome-headed (mock) | S7 show (slide in)                 | 13.3/13.4/13.5/13.5      | 0/0/0         | –                                                                                       | 1              | 2              |
+| chrome-headed (mock) | S8 resize (container width)        | 13.3/13.4/13.5/13.5      | 0/0/0         | –                                                                                       | 0              | 178            |
+| chrome-headed (mock) | S9 scroll (1000 tasks)             | 13.3/13.4/13.5/13.5      | 0/0/0         | –                                                                                       | 0              | 612            |
+| tauri-dev            | S1 typing (10 tasks)               | 16/17/17/19              | 39/0/0        | type 8/17/17; tab-accept 17/17/17                                                       | 2 (0.01/char)  | 10 (0.05/char) |
+| tauri-dev            | S1 typing (200 tasks)              | 16/17/17/17              | 40/0/0        | type 7/17/18; tab-accept 17/17/17                                                       | 1 (0.005/char) | 16 (0.08/char) |
+| tauri-dev            | S1 typing (1000 tasks)             | 16/17/17/17              | 44/0/0        | type 12/17/19; tab-accept 17/17/17                                                      | 1 (0.005/char) | 16 (0.08/char) |
+| tauri-dev            | S2 checkbox toggle (200 tasks)     | 16/17/18/21              | 27/0/0        | checkbox 15/23/23                                                                       | 20             | 74             |
+| tauri-dev            | S3 priority change (200 tasks)     | 16/17/17/17              | 7/0/0         | priority 13/14/14                                                                       | 8              | 20             |
+| tauri-dev            | S4 profile switch + All view       | 16/17/17/28              | 26/0/0        | profile-switch 7/8/8; all-view-open 14/14/14; filter-change 17/18/18                    | 32             | 154            |
+| tauri-dev            | S5 Ctrl+K search (10k corpus)      | 16/17/17/17              | 22/0/0        | ctrl-k-open 7/52/52; search-results 185/187/187; overlay-close 9/9/9                    | 3              | 195            |
+| tauri-dev            | S6 settings open/change/close      | 16/17/17/17              | 37/0/0        | settings-open 6/105/105; settings-change 5/8/17; settings-close 3/4/4                   | 20             | 70             |
+| tauri-dev            | S7 hide (slide out)                | 16/17/17/17              | 1/0/0         | –                                                                                       | 1              | 2              |
+| tauri-dev            | S7 show (slide in)                 | 16/17/20/20              | 3/0/0         | –                                                                                       | 2              | 2              |
+| tauri-dev            | S8 resize (GTK set_size per frame) | 13/18/18/21              | 34/0/0        | –                                                                                       | 256            | 150            |
+| tauri-dev            | S9 scroll (1000 tasks)             | 16/17/17/18              | 18/0/0        | –                                                                                       | 0              | 478            |
+| tauri-release        | S1 typing (10 tasks)               | 16/17/17/17              | 34/0/0        | type 10/16/17; tab-accept 16/17/17                                                      | 2 (0.01/char)  | 0 (0/char)     |
+| tauri-release        | S1 typing (200 tasks)              | 16/17/17/17              | 37/0/0        | type 11/17/18; tab-accept 17/17/17                                                      | 1 (0.005/char) | 0 (0/char)     |
+| tauri-release        | S1 typing (1000 tasks)             | 16/17/17/17              | 35/0/0        | type 11/17/18; tab-accept 17/18/18                                                      | 1 (0.005/char) | 0 (0/char)     |
+| tauri-release        | S2 checkbox toggle (200 tasks)     | 16/17/17/17              | 20/0/0        | checkbox 15/17/17                                                                       | 20             | 0              |
+| tauri-release        | S3 priority change (200 tasks)     | 16/17/17/17              | 7/0/0         | priority 13/14/14                                                                       | 8              | 0              |
+| tauri-release        | S4 profile switch + All view       | 16/17/17/18              | 27/0/0        | profile-switch 6/10/10; all-view-open 6/6/6; filter-change 16/17/17                     | 32             | 0              |
+| tauri-release        | S5 Ctrl+K search (10k corpus)      | 16/17/17/17              | 20/0/0        | ctrl-k-open 8/51/51; search-results 173/186/186; overlay-close 9/10/10                  | 3              | 0              |
+| tauri-release        | S6 settings open/change/close      | 16/17/17/17              | 37/0/0        | settings-open 5/91/91; settings-change 5/8/8; settings-close 3/6/6                      | 20             | 0              |
+| tauri-release        | S7 hide (slide out)                | 16/21/21/21              | 3/0/0         | –                                                                                       | 1              | 0              |
+| tauri-release        | S7 show (slide in)                 | 16/17/17/17              | 5/0/0         | –                                                                                       | 1              | 0              |
+| tauri-release        | S8 resize (GTK set_size per frame) | 13/16/18/18              | 14/0/0        | –                                                                                       | 256            | 0              |
+| tauri-release        | S9 scroll (1000 tasks)             | 16/17/17/19              | 17/0/0        | –                                                                                       | 0              | 0              |
+
+Headless Chrome (`npm run perf`) is capped at 60 Hz; its numbers match headed Chrome's work counts and are used for CI-style regression checks, not smoothness claims.
+
+### WebKit environment flags (release build, each flag alone)
+
+| Variant                             | S1 1000 key-to-paint p50/p95 | S1 1000 frame p50/p95/max | S9 scroll frame p50/p95/max | Web process PSS | Notes                                         |
+| ----------------------------------- | ---------------------------- | ------------------------- | --------------------------- | --------------- | --------------------------------------------- |
+| defaults                            | 11/17 ms                     | 16/17/17                  | 16/17/19                    | 207 + 82 MB     | vsync-locked at 60 Hz                         |
+| `WEBKIT_DISABLE_DMABUF_RENDERER=1`  | 2/4 ms                       | 8/16/17                   | 3/16/17                     | 140 + 59 MB     | rAF unsynchronized; "dropped" counter invalid |
+| `WEBKIT_DISABLE_COMPOSITING_MODE=1` | 2/3 ms                       | 8/16/17                   | 3/16/17                     | 158 + 59 MB     | same pattern                                  |
+
+### S10 startup and memory (release, `npm run perf:startup`, 6 runs)
+
+| Run                | Process → first paint | Process → interactive | PSS total (dev-notes + WebKitWeb ×2 + Network) |
+| ------------------ | --------------------- | --------------------- | ---------------------------------------------- |
+| fresh data dir     | 992 ms                | 1043 ms               | 281 MB                                         |
+| warm (median of 5) | 988 ms                | 1048 ms               | 337 MB (131 + 137 + 73 + 14)                   |
+
+Breakdown from the startup marks: process start → webview time origin about 410 ms; → React content in DOM +80 ms; → first rAF/paint +about 500 ms. An earlier series showed two 6.5 s launches right after the first harness runs. That didn't recur in 8 later launches; it's recorded as unexplained.
+
+Bundle (production, no perf flags): JS 721 KB raw / **225 KB gz** (one chunk), CSS 22.6 KB / **5.3 KB gz**.
+
+---
+
+## Archive: 2026-12-12 investigation (500-task fixture)
 
 Measurement notes from the 500-task investigation (captured 2026-12-12; summarized 2026-12-14). These are engineering measurements, not a guarantee of interactive performance on every machine.
 
-## Decision
+### Decision
 
 Keep Tauri 2 with its system WebKitGTK webview for now. The expensive, demonstrated problem was mounting 500 TipTap/ProseMirror editors and redundant work around editor transactions—not a WebKit-only typing bottleneck. After virtualization and local suggestion lookup, the measured synchronous typing path was small, Chrome showed similar frame pacing, and neither WebKit renderer override improved the trace. The frame-pacing target is not met, but the available measurements do not justify a runtime rewrite.
 
-## Environment and method
+### Environment and method
 
 - Fixture: 500 tasks with ghost text and spellcheck enabled; the automated typing scenario inserts `des mispelled` (13 characters) into one task and separately samples opening and changing Settings.
 - Instrumentation: `src/editor/devPerf.ts` records ProseMirror transactions, decoration builds, IPC counts/timing, React commits, browser performance entries, and `requestAnimationFrame` deltas. Tauri reports are relayed through `src-tauri/src/lib.rs` when `VITE_DEV_PERF=1` is set.
@@ -14,7 +141,7 @@ Keep Tauri 2 with its system WebKitGTK webview for now. The expensive, demonstra
 - Display/graphics: 2560×1440 at 74.84 Hz; GLX reported direct rendering on an NVIDIA GeForce RTX 3050. This verifies host GLX capability, not that every WebKit frame used the GPU.
 - The Tauri window is configured with `transparent: false` in `src-tauri/tauri.conf.json`; transparent-window compositing is not an active cost in this app.
 
-## Results
+### Results
 
 | Scenario                                                          | Observed result                                                                                                                                                                                         | Interpretation                                                                                                                     |
 | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
@@ -25,7 +152,7 @@ Keep Tauri 2 with its system WebKitGTK webview for now. The expensive, demonstra
 | Chrome Settings open/change                                       | 750 ms open sample: p95 16.7 ms, max 16.8 ms, 19 samples over 16.7 ms, none over 33 ms. 600 ms change sample: p95/max 16.8 ms, 13 over 16.7 ms, none over 33 ms.                                        | The explicit 16.7 ms/no-dropped-frame target is not met, even in the Chrome harness; there were no >33 ms stalls in these samples. |
 | WebKit renderer overrides                                         | Separate `WEBKIT_DISABLE_DMABUF_RENDERER=1` and `WEBKIT_DISABLE_COMPOSITING_MODE=1` runs remained around 16–17 ms p95/max; neither materially improved typing.                                          | No evidence supports changing these flags as a fix.                                                                                |
 
-### Measurement limitations
+#### Measurement limitations
 
 - Typing was driven by the development harness, not a human keyboard. The captured Tauri document was not reliably focused, and the window ran through XWayland. Its animation-frame deltas are therefore scheduling observations, not confirmed monitor-present timestamps.
 - `PerformanceObserver` on the tested WebKitGTK build did not advertise `longtask` among its supported entry types. An empty WebKit `longTasks` array means “not observed,” not “proved absent.” Chrome did report the initial 500-editor long task.
@@ -33,7 +160,7 @@ Keep Tauri 2 with its system WebKitGTK webview for now. The expensive, demonstra
 - No trustworthy key-to-paint input-latency p50/p95 was captured; the p50/p95 values above describe animation-frame deltas, not end-to-end keyboard latency.
 - RAM and installed package sizes were not measured for alternative runtimes. Their relative footprint below is based on runtime packaging characteristics, not this app's RSS or installer measurements.
 
-## Duplicate work: causes and current call paths
+### Duplicate work: causes and current call paths
 
 1. **Autocomplete repeated work during editing:** before the optimization, `GhostText`'s `view.update` scheduled an asynchronous `options.request` when document version or selection changed, then dispatched response metadata. That was the editor's `suggest_completion` IPC boundary and could reschedule work for the same prefix across separate view updates. The current `src/editor/extensions/ghostText.ts:117–173` computes the suggestion in the state application, and `src/editor/TaskTextEditor.tsx:140–150` supplies `suggestionEngine.suggest` as a synchronous local request. The 13-character traces recorded zero `suggest_completion` calls. `src/editor/suggestionEngine.ts:57–67` serves suggestions from the in-memory snapshot loaded by `src/App.tsx:258–283`.
 2. **StrictMode startup reads:** `src/main.tsx:8–12` intentionally keeps React Strict Mode enabled. Its development effect replay could issue duplicate startup reads; these are distinct from per-keystroke autocomplete. `src/hooks/useWorkspace.ts:5–21` shares the initial workspace promise, while `src/store/tauri.ts:4–18,35–66` single-flights selected read commands and briefly caches completed reads. No evidence tied Strict Mode to the repeated per-character autocomplete symptom.
@@ -43,11 +170,11 @@ Keep Tauri 2 with its system WebKitGTK webview for now. The expensive, demonstra
 
 The current data does not implicate multiple plugin views/listeners: only one live editor was present, and the measured autocomplete path is local. The historical trace does not preserve a pre-fix, per-event stack that attributes each reported duplicate to StrictMode versus individual view updates; it does show the old request boundary and the separate startup-read replay. The repeated per-key autocomplete symptom is no longer present in the measured path.
 
-## CSS and compositing audit
+### CSS and compositing audit
 
 `src/App.css` has no `backdrop-filter`, CSS `filter`, or `transition: all`. The shadows found are small status/focus/context-menu accents; the only keyframe animation is the welcome-screen orbit, which is not part of the task editor. Panel movement uses transform/opacity rather than animating layout. Combined with `transparent: false`, there is no measured evidence that blur, large shadows, or transparent-window composition is the typing bottleneck.
 
-## Runtime options
+### Runtime options
 
 | Option                                        | Smoothness and footprint                                                                                                                                                                                                                                                                                             | Rich-text editor and migration effort                                                                                                                                                                               | Wayland/XWayland sidebar behavior                                                                                                                                                                                                                            |
 | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -56,11 +183,11 @@ The current data does not implicate multiple plugin views/listeners: only one li
 | **Electron**                                  | Ships Chromium and Node.js; expect a substantially larger install and higher idle memory than the current system-webview package. No app-specific RAM or smoothness comparison was run.                                                                                                                              | React/Tiptap can be reused, but the Tauri command, packaging, tray, and window-management integrations need porting; medium-to-high effort.                                                                         | Electron 38.2+ supports native Wayland by default, but Electron documents `setPosition`, `center`, and `setAlwaysOnTop` as unsupported on native Wayland. XWayland retains more X11 behavior, subject to the window manager.                                 |
 | **Native GTK4/libadwaita**                    | Avoids an embedded web runtime and offers the smallest native-style footprint in principle; not measured here.                                                                                                                                                                                                       | Highest effort: `GtkTextView`/`TextBuffer` provide native editing primitives, but not a drop-in for Tiptap's extensions, decorations, and current editor behavior. Expect to reimplement and retest those features. | Native GTK integrates well with GNOME, but standard Wayland does not allow arbitrary global positioning/topmost behavior. `gtk-layer-shell` supports selected compositors, not GNOME-on-Wayland; an XWayland panel can use X11 window-manager hints instead. |
 
-### Recommendation
+#### Recommendation
 
 Stay on Tauri 2 + WebKitGTK and keep the editor-side fixes. The data points to the 500-editor cold mount and redundant transaction/startup work as the actionable bottlenecks; it does not show a WebKit-specific typing regression. Do not move to CEF solely to chase the roughly 17 ms frame deltas: the tested overrides were ineffective, the Tauri 3 CEF path is alpha with a large package/memory cost, and the trace cannot confirm compositor presentation. If the remaining 75 Hz smoothness issue is reproducible in normal use, capture a focused session with real input and presentation timestamps on both native Wayland and XWayland before prototyping another runtime.
 
-## References
+### References
 
 - [Tauri CEF runtime and packaging notes](https://v3.tauri.app/develop/cef)
 - [Tauri 2 to Tauri 3 alpha migration guide](https://v3.tauri.app/start/migrate/from-tauri-2)

@@ -1,0 +1,203 @@
+{
+  "runtime": "tauri-release startup {}",
+  "startupSamples": [
+    {
+      "run": 0,
+      "kind": "fresh-data",
+      "processToFirstPaintMs": 6618,
+      "processToInteractiveMs": 6682,
+      "processToWebviewOriginMs": 432,
+      "memory": [
+        {
+          "pid": 124109,
+          "name": "dev-notes",
+          "rssMb": 293.3,
+          "pssMb": 155.6
+        },
+        {
+          "pid": 124123,
+          "name": "WebKitNetworkPr",
+          "rssMb": 51.3,
+          "pssMb": 14.2
+        },
+        {
+          "pid": 124139,
+          "name": "WebKitWebProces",
+          "rssMb": 277.8,
+          "pssMb": 140
+        },
+        {
+          "pid": 124145,
+          "name": "WebKitWebProces",
+          "rssMb": 202.9,
+          "pssMb": 72.6
+        }
+      ]
+    },
+    {
+      "run": 1,
+      "kind": "warm",
+      "processToFirstPaintMs": 6451,
+      "processToInteractiveMs": 6514,
+      "processToWebviewOriginMs": 410,
+      "memory": [
+        {
+          "pid": 124645,
+          "name": "dev-notes",
+          "rssMb": 292.3,
+          "pssMb": 154.6
+        },
+        {
+          "pid": 124659,
+          "name": "WebKitNetworkPr",
+          "rssMb": 51.4,
+          "pssMb": 14.2
+        },
+        {
+          "pid": 124671,
+          "name": "WebKitWebProces",
+          "rssMb": 280.6,
+          "pssMb": 139.6
+        },
+        {
+          "pid": 124677,
+          "name": "WebKitWebProces",
+          "rssMb": 206.3,
+          "pssMb": 72.9
+        }
+      ]
+    },
+    {
+      "run": 2,
+      "kind": "warm",
+      "processToFirstPaintMs": 1050,
+      "processToInteractiveMs": 1110,
+      "processToWebviewOriginMs": 418,
+      "memory": [
+        {
+          "pid": 125469,
+          "name": "dev-notes",
+          "rssMb": 272.3,
+          "pssMb": 134.6
+        },
+        {
+          "pid": 125483,
+          "name": "WebKitNetworkPr",
+          "rssMb": 51.3,
+          "pssMb": 14.2
+        },
+        {
+          "pid": 125497,
+          "name": "WebKitWebProces",
+          "rssMb": 277.2,
+          "pssMb": 138.9
+        },
+        {
+          "pid": 125503,
+          "name": "WebKitWebProces",
+          "rssMb": 203.6,
+          "pssMb": 72.8
+        }
+      ]
+    },
+    {
+      "run": 3,
+      "kind": "warm",
+      "processToFirstPaintMs": 1045,
+      "processToInteractiveMs": 1107,
+      "processToWebviewOriginMs": 406,
+      "memory": [
+        {
+          "pid": 125668,
+          "name": "dev-notes",
+          "rssMb": 270.9,
+          "pssMb": 133
+        },
+        {
+          "pid": 125682,
+          "name": "WebKitNetworkPr",
+          "rssMb": 51.4,
+          "pssMb": 14.2
+        },
+        {
+          "pid": 125697,
+          "name": "WebKitWebProces",
+          "rssMb": 275,
+          "pssMb": 137.2
+        },
+        {
+          "pid": 125706,
+          "name": "WebKitWebProces",
+          "rssMb": 202.7,
+          "pssMb": 72.8
+        }
+      ]
+    },
+    {
+      "run": 4,
+      "kind": "warm",
+      "processToFirstPaintMs": 1031,
+      "processToInteractiveMs": 1094,
+      "processToWebviewOriginMs": 415,
+      "memory": [
+        {
+          "pid": 125871,
+          "name": "dev-notes",
+          "rssMb": 276,
+          "pssMb": 138.3
+        },
+        {
+          "pid": 125885,
+          "name": "WebKitNetworkPr",
+          "rssMb": 51.2,
+          "pssMb": 14.2
+        },
+        {
+          "pid": 125900,
+          "name": "WebKitWebProces",
+          "rssMb": 276.4,
+          "pssMb": 137.8
+        },
+        {
+          "pid": 125918,
+          "name": "WebKitWebProces",
+          "rssMb": 204.2,
+          "pssMb": 72.9
+        }
+      ]
+    },
+    {
+      "run": 5,
+      "kind": "warm",
+      "processToFirstPaintMs": 1019,
+      "processToInteractiveMs": 1081,
+      "processToWebviewOriginMs": 392,
+      "memory": [
+        {
+          "pid": 126071,
+          "name": "dev-notes",
+          "rssMb": 270.8,
+          "pssMb": 132.9
+        },
+        {
+          "pid": 126087,
+          "name": "WebKitNetworkPr",
+          "rssMb": 50.9,
+          "pssMb": 14.1
+        },
+        {
+          "pid": 126100,
+          "name": "WebKitWebProces",
+          "rssMb": 278.9,
+          "pssMb": 137.8
+        },
+        {
+          "pid": 126106,
+          "name": "WebKitWebProces",
+          "rssMb": 206.8,
+          "pssMb": 73.1
+        }
+      ]
+    }
+  ]
+}

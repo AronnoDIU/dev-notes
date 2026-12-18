@@ -37,7 +37,6 @@ import {
   listAllViewTasks,
   listTasks,
   moveNote,
-  reportDevPerf,
   rebuildSuggestionIndex,
   saveAllViewFilters,
   saveSpellSettings,
@@ -67,26 +66,12 @@ import {
 import "./App.css";
 
 const profileColors = ["#7968f5", "#e17d54", "#358e80", "#c55d91", "#6687ca"];
-const performanceDiagnosticsEnabled = import.meta.env.DEV || import.meta.env.VITE_DEV_PERF === "1";
-
-declare global {
-  interface Window {
-    __DEV_PERF_APP__?: { runSettingsBenchmark: (preservePrevious?: boolean) => void };
-  }
-}
 
 function formatNoteTitle(): string {
   return new Intl.DateTimeFormat(undefined, {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(new Date());
-}
-
-function relayDevPerf(message: unknown) {
-  if (!performanceDiagnosticsEnabled || import.meta.env.VITE_DEV_PERF !== "1") return;
-  void reportDevPerf(JSON.stringify(message)).catch((reason: unknown) =>
-    console.warn("[DEV_PERF] report relay failed", String(reason)),
-  );
 }
 
 function WorkspaceApp() {
@@ -161,28 +146,10 @@ function WorkspaceApp() {
   > | null>(null);
   const initialWindowLoad = useRef<Promise<[WindowState, MonitorInfo[]]> | null>(null);
   const suggestionIndexReady = useRef(false);
-  const performanceFixtureSeeded = useRef(false);
-  const performanceBenchmarkStarted = useRef(false);
 
   useLayoutEffect(() => {
     taskEditorStore.updateSettings(suggestionSettings, spellSettings, suggestionIndexVersion);
   }, [taskEditorStore, suggestionIndexVersion, suggestionSettings, spellSettings]);
-
-  useEffect(() => {
-    if (!performanceDiagnosticsEnabled || !window.__DEV_PERF__) return;
-    const perf = window.__DEV_PERF__;
-    const dump = perf.dump;
-    perf.dump = () => {
-      const serialized = dump();
-      void reportDevPerf(serialized).catch((reason: unknown) => {
-        console.warn("[DEV_PERF] report relay failed", String(reason));
-      });
-      return serialized;
-    };
-    return () => {
-      if (window.__DEV_PERF__) window.__DEV_PERF__.dump = dump;
-    };
-  }, [panelWindow]);
 
   const activeNote = notes.find((note) => note.id === activeNoteId) ?? null;
   const visibleNotes = useMemo(
@@ -332,107 +299,6 @@ function WorkspaceApp() {
   }, [allViewFilters, refreshNotes, selectedProfile, setError, setNotes]);
 
   useEffect(() => {
-    if (performanceDiagnosticsEnabled && import.meta.env.VITE_DEV_PERF_FIXTURE === "500") {
-      relayDevPerf({
-        event: "fixture-effect",
-        profiles: profiles.length,
-        run: import.meta.env.VITE_DEV_PERF_RUN ?? null,
-      });
-    }
-    if (
-      !performanceDiagnosticsEnabled ||
-      import.meta.env.VITE_DEV_PERF_FIXTURE !== "500" ||
-      profiles.length === 0 ||
-      performanceFixtureSeeded.current
-    ) {
-      return;
-    }
-    performanceFixtureSeeded.current = true;
-    let active = true;
-    const seedFixture = async () => {
-      try {
-        const profile = profiles.find((item) => item.is_default) ?? profiles[0];
-        relayDevPerf({ event: "fixture-start", profileId: profile.id });
-        if (initialSettingsLoad.current) await initialSettingsLoad.current;
-        const [performanceSuggestionSettings, performanceSpellSettings] = await Promise.all([
-          saveSuggestionSettings({ enabled: true, minimum_prefix_length: 2 }),
-          saveSpellSettings({ enabled: true, language: "en_US" }),
-        ]);
-        if (!active) return;
-        setSuggestionSettings(performanceSuggestionSettings);
-        setSpellSettings(performanceSpellSettings);
-        const currentNotes = await refreshNotes(profile.id);
-        if (!active) return;
-        const note =
-          currentNotes.find((item) => item.title === "Performance fixture (500 tasks)") ??
-          (await createNote(profile.id, "Performance fixture (500 tasks)"));
-        let currentTasks = await listTasks(note.id);
-        if (!active) return;
-        for (let start = currentTasks.length; start < 500; start += 100) {
-          const count = Math.min(100, 500 - start);
-          await Promise.all(
-            Array.from({ length: count }, (_, offset) =>
-              createTask(
-                note.id,
-                `Task ${start + offset + 1} review design notes and check the developer workflow`,
-                start + offset,
-                0,
-              ),
-            ),
-          );
-          if (!active) return;
-        }
-        currentTasks = await listTasks(note.id);
-        if (!active) return;
-        relayDevPerf({ event: "fixture-tasks-ready", count: currentTasks.length });
-        const nextNotes = await refreshNotes(profile.id);
-        const snapshot = await getSuggestionIndexSnapshot();
-        if (!active) return;
-        for (const task of currentTasks) persistedTaskText.current.set(task.id, task.text);
-        persistedNoteTitle.current.set(note.id, note.title);
-        suggestionEngine.load(snapshot);
-        suggestionIndexReady.current = true;
-        suggestionIndexLoad.current = Promise.resolve(snapshot);
-        setSuggestionIndexVersion((version) => version + 1);
-        updateTasks(currentTasks);
-        setNotes(nextNotes);
-        setSelectedProfile(profile.id);
-        setActiveNoteId(note.id);
-        setFocusTaskId(currentTasks[0]?.id ?? null);
-        setSettingsOpen(false);
-        setShowNotesList(false);
-        window.setTimeout(() => {
-          if (!active) return;
-          relayDevPerf({
-            event: "fixture-dom",
-            rows: document.querySelectorAll(".task-row").length,
-            editors: document.querySelectorAll(".ProseMirror").length,
-            controllerReady: Boolean(window.__DEV_PERF_EDITOR__),
-            activeElement: (document.activeElement as HTMLElement | null)?.className ?? null,
-          });
-        }, 250);
-        relayDevPerf({
-          event: "fixture-ready",
-          tasks: currentTasks.length,
-          terms: snapshot.terms.length,
-          bigrams: snapshot.bigrams.length,
-        });
-        if (performanceDiagnosticsEnabled) console.info("[DEV_PERF] seeded 500-task fixture");
-      } catch (reason) {
-        if (active) {
-          relayDevPerf({ event: "fixture-error", error: String(reason) });
-          setError(String(reason));
-        }
-      }
-    };
-    void seedFixture();
-    return () => {
-      active = false;
-      performanceFixtureSeeded.current = false;
-    };
-  }, [profiles, refreshNotes, setError, setNotes, setSelectedProfile, updateTasks]);
-
-  useEffect(() => {
     let active = true;
     initialWindowLoad.current ??= Promise.all([getWindowState(), getMonitors()]);
     const request = initialWindowLoad.current;
@@ -464,7 +330,6 @@ function WorkspaceApp() {
         }),
         panelWindow.listen("panel-slide-in", () => setSlidingOut(false)),
         panelWindow.listen("open-settings", () => {
-          window.__DEV_PERF__?.sample("settings-open");
           setSettingsOpen(true);
           setShowNotesList(false);
         }),
@@ -618,7 +483,6 @@ function WorkspaceApp() {
         createNoteAction.current();
       } else if (action === "openSettings") {
         event.preventDefault();
-        window.__DEV_PERF__?.sample("settings-open");
         setSettingsOpen(true);
       } else if (action === "openHelp" && (event.key !== "?" || !isTypingTarget(event.target))) {
         event.preventDefault();
@@ -940,7 +804,6 @@ function WorkspaceApp() {
 
   const handleSaveSuggestionSettings = useCallback(
     async (settings: SuggestionSettings) => {
-      window.__DEV_PERF__?.sample("settings-change");
       try {
         setSuggestionSettings(await saveSuggestionSettings(settings));
       } catch (reason) {
@@ -952,7 +815,6 @@ function WorkspaceApp() {
 
   const handleSaveSpellSettings = useCallback(
     async (settings: SpellSettings) => {
-      window.__DEV_PERF__?.sample("settings-change");
       try {
         setSpellSettings(await saveSpellSettings(settings));
       } catch (reason) {
@@ -961,91 +823,6 @@ function WorkspaceApp() {
     },
     [setError],
   );
-
-  useEffect(() => {
-    if (!performanceDiagnosticsEnabled || !window.__DEV_PERF__) return;
-    const controls = {
-      runSettingsBenchmark: (preservePrevious = false) => {
-        if (!preservePrevious) window.__DEV_PERF__?.reset();
-        window.__DEV_PERF__?.sample("settings-open", 750);
-        setSettingsOpen(true);
-        setShowNotesList(false);
-        window.setTimeout(() => {
-          void handleSaveSuggestionSettings({
-            ...suggestionSettings,
-            enabled: !suggestionSettings.enabled,
-          });
-        }, 1_000);
-      },
-    };
-    window.__DEV_PERF_APP__ = controls;
-    return () => {
-      if (window.__DEV_PERF_APP__ === controls) delete window.__DEV_PERF_APP__;
-    };
-  }, [handleSaveSuggestionSettings, suggestionSettings]);
-
-  useEffect(() => {
-    const run = import.meta.env.VITE_DEV_PERF_RUN;
-    if (!performanceDiagnosticsEnabled || !run || performanceBenchmarkStarted.current) return;
-
-    if (run === "typing" || run === "all") {
-      const interval = window.setInterval(() => {
-        const editor = window.__DEV_PERF_EDITOR__;
-        const focusRequired = import.meta.env.VITE_DEV_PERF_REQUIRE_FOCUS === "1";
-        if (
-          !editor ||
-          (focusRequired && !document.hasFocus()) ||
-          performanceBenchmarkStarted.current
-        )
-          return;
-        performanceBenchmarkStarted.current = true;
-        window.clearInterval(interval);
-        window.setTimeout(() => {
-          const currentEditor = window.__DEV_PERF_EDITOR__;
-          if (!currentEditor) return;
-          void currentEditor.typeText("des mispelled").then((observations) => {
-            console.info("[DEV_PERF] synthetic typing observations", observations);
-            window.setTimeout(() => {
-              relayDevPerf({ event: "synthetic-typing-observations", observations });
-              if (run === "all") {
-                window.setTimeout(() => window.__DEV_PERF_APP__?.runSettingsBenchmark(true), 300);
-              }
-            }, 1_200);
-          });
-        }, 1_500);
-      }, 100);
-      return () => window.clearInterval(interval);
-    }
-
-    if (run === "settings") {
-      if (!activeNoteId || tasks.length < 500) return;
-      const focusRequired = import.meta.env.VITE_DEV_PERF_REQUIRE_FOCUS === "1";
-      let opened = false;
-      const interval = window.setInterval(() => {
-        if (performanceBenchmarkStarted.current) return;
-        if (focusRequired && !document.hasFocus()) return;
-        performanceBenchmarkStarted.current = true;
-        window.clearInterval(interval);
-        window.setTimeout(() => {
-          opened = true;
-          window.__DEV_PERF__?.reset();
-          window.__DEV_PERF__?.sample("settings-open", 750);
-          setSettingsOpen(true);
-          setShowNotesList(false);
-        }, 1_500);
-        window.setTimeout(() => {
-          void handleSaveSuggestionSettings({
-            ...suggestionSettings,
-            enabled: !suggestionSettings.enabled,
-          });
-        }, 2_500);
-      }, 100);
-      return () => {
-        window.clearInterval(interval);
-        if (!opened) performanceBenchmarkStarted.current = false;
-      };
-    }
-  }, [activeNoteId, handleSaveSuggestionSettings, suggestionSettings, tasks.length]);
 
   const handleRebuildSuggestionIndex = useCallback(async () => {
     try {
@@ -1224,7 +1001,6 @@ function WorkspaceApp() {
                 className="icon-button"
                 aria-label="Open settings"
                 onClick={() => {
-                  window.__DEV_PERF__?.sample("settings-open");
                   setSettingsOpen(true);
                 }}
               >
@@ -1328,7 +1104,6 @@ function WorkspaceApp() {
                   className="icon-button"
                   aria-label="Open settings"
                   onClick={() => {
-                    window.__DEV_PERF__?.sample("settings-open");
                     setSettingsOpen(true);
                   }}
                 >
@@ -1448,39 +1223,45 @@ function WorkspaceApp() {
           )}
         </main>
         {searchOpen ? (
-          <SearchOverlay
-            currentProfileId={
-              selectedProfile === "all"
-                ? (activeNote?.profile_id ??
-                  profiles.find((profile) => profile.is_default)?.id ??
-                  "")
-                : selectedProfile
-            }
-            onClose={() => setSearchOpen(false)}
-            onOpen={handleSearchOpen}
-          />
+          <PerfProfiler id="search">
+            <SearchOverlay
+              currentProfileId={
+                selectedProfile === "all"
+                  ? (activeNote?.profile_id ??
+                    profiles.find((profile) => profile.is_default)?.id ??
+                    "")
+                  : selectedProfile
+              }
+              onClose={() => setSearchOpen(false)}
+              onOpen={handleSearchOpen}
+            />
+          </PerfProfiler>
         ) : null}
         {shortcutHelpOpen ? <ShortcutHelp onClose={() => setShortcutHelpOpen(false)} /> : null}
         {settingsOpen ? (
-          <div className="settings-overlay">
-            {windowState ? (
-              <WindowSettings
-                state={windowState}
-                monitors={monitors}
-                onClose={() => setSettingsOpen(false)}
-                onSave={saveWindowState}
-                suggestionSettings={suggestionSettings}
-                spellSettings={spellSettings}
-                onSaveSuggestionSettings={(settings) => void handleSaveSuggestionSettings(settings)}
-                onSaveSpellSettings={(settings) => void handleSaveSpellSettings(settings)}
-                onRebuildSuggestionIndex={() => void handleRebuildSuggestionIndex()}
-              />
-            ) : (
-              <div className="loading-state" role="status">
-                Loading panel settings…
-              </div>
-            )}
-          </div>
+          <PerfProfiler id="settings">
+            <div className="settings-overlay">
+              {windowState ? (
+                <WindowSettings
+                  state={windowState}
+                  monitors={monitors}
+                  onClose={() => setSettingsOpen(false)}
+                  onSave={saveWindowState}
+                  suggestionSettings={suggestionSettings}
+                  spellSettings={spellSettings}
+                  onSaveSuggestionSettings={(settings) =>
+                    void handleSaveSuggestionSettings(settings)
+                  }
+                  onSaveSpellSettings={(settings) => void handleSaveSpellSettings(settings)}
+                  onRebuildSuggestionIndex={() => void handleRebuildSuggestionIndex()}
+                />
+              ) : (
+                <div className="loading-state" role="status">
+                  Loading panel settings…
+                </div>
+              )}
+            </div>
+          </PerfProfiler>
         ) : null}
         <button
           className="resize-grip resize-east"

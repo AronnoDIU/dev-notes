@@ -11,7 +11,12 @@ import {
 } from "./extensions/spellcheck";
 import { spellcheckCache } from "./extensions/spellcheckCache";
 import { shortcutAction } from "../shortcuts/registry";
-import { recordProseMirrorTransaction, recordTypingSync } from "./devPerf";
+import {
+  isDevPerfEnabled,
+  recordProseMirrorTransaction,
+  recordSpan,
+  recordTypingSync,
+} from "./devPerf";
 import { PerfProfiler } from "./PerfProfiler";
 import { suggestionEngine } from "./suggestionEngine";
 import {
@@ -49,17 +54,9 @@ interface SpellMenuState {
   loading: boolean;
 }
 
-interface SyntheticTypingObservation {
-  character: string;
-  ghostText: string | null;
-  synchronousMs: number;
-}
-
 declare global {
   interface Window {
-    __DEV_PERF_EDITOR__?: {
-      typeText: (text: string, intervalMs?: number) => Promise<SyntheticTypingObservation[]>;
-    };
+    __DEV_PERF_EDITOR__?: { editor: Editor };
   }
 }
 
@@ -116,15 +113,7 @@ export function TaskTextEditor({
     textTimer.current = null;
     const currentEditor = editorRef.current;
     if (!currentEditor) return;
-    const extractionStartedAt = performance.now();
     const nextText = currentEditor.getText();
-    if (import.meta.env.DEV) {
-      console.debug("[DEV_PERF] editor.text_flush", {
-        characters: nextText.length,
-        synchronousMs: Number((performance.now() - extractionStartedAt).toFixed(3)),
-        persistNow,
-      });
-    }
     if (nextText === lastSentText.current) return;
     lastSentText.current = nextText;
     callbacks.current.onTextChange(callbacks.current.taskId, nextText, persistNow);
@@ -279,50 +268,19 @@ export function TaskTextEditor({
   }, [editor, focusWhenCreated, initialCursorOffset]);
 
   useEffect(() => {
-    if (!editor || !(import.meta.env.DEV || import.meta.env.VITE_DEV_PERF === "1")) return;
-    const controller = {
-      typeText: async (text: string, intervalMs = 45) => {
-        const characters = Array.from(text);
-        const observations: SyntheticTypingObservation[] = [];
-        editor.commands.clearContent();
-        lastSentText.current = "";
-        editor.view.focus();
-        editor.view.dom.dispatchEvent(new FocusEvent("focus"));
-        await new Promise<void>((resolve) => {
-          let framesRemaining = 5;
-          const waitForStableFocus = () => {
-            framesRemaining -= 1;
-            if (framesRemaining === 0) resolve();
-            else window.requestAnimationFrame(waitForStableFocus);
-          };
-          window.requestAnimationFrame(waitForStableFocus);
-        });
-        window.__DEV_PERF__?.reset();
-        return new Promise<SyntheticTypingObservation[]>((resolve) => {
-          let index = 0;
-          const typeNext = () => {
-            if (editor.isDestroyed || index >= characters.length) {
-              resolve(observations);
-              return;
-            }
-            const character = characters[index++];
-            const startedAt = performance.now();
-            window.__DEV_PERF__?.recordSyntheticInput(1);
-            editor.commands.insertContent(character);
-            observations.push({
-              character,
-              ghostText: editor.view.dom.querySelector(".ghost-text")?.textContent ?? null,
-              synchronousMs: Number((performance.now() - startedAt).toFixed(3)),
-            });
-            if (index < characters.length) window.setTimeout(typeNext, intervalMs);
-            else resolve(observations);
-          };
-          typeNext();
-        });
-      },
+    if (!editor || !isDevPerfEnabled()) return;
+    // Attribute long tasks to ProseMirror: wrap this view's dispatch in a span.
+    const view = editor.view;
+    const dispatch = view.dispatch.bind(view);
+    view.dispatch = (transaction) => {
+      const startedAt = performance.now();
+      dispatch(transaction);
+      recordSpan("prosemirror:dispatch", startedAt);
     };
+    const controller = { editor };
     window.__DEV_PERF_EDITOR__ = controller;
     return () => {
+      view.dispatch = dispatch;
       if (window.__DEV_PERF_EDITOR__ === controller) delete window.__DEV_PERF_EDITOR__;
     };
   }, [editor]);

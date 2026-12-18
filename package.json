@@ -13,7 +13,11 @@
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"*.{json,md,ts}\" .eslintrc.cjs",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"*.{json,md,ts}\" .eslintrc.cjs",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "perf": "node scripts/perf/run.mjs chrome",
+    "perf:tauri-dev": "node scripts/perf/run.mjs tauri-dev",
+    "perf:tauri-release": "node scripts/perf/run.mjs tauri-release",
+    "perf:startup": "node scripts/perf/run.mjs startup"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

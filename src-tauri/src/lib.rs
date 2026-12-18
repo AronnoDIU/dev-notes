@@ -13,17 +13,31 @@ mod window;
 
 use tauri::{AppHandle, Manager};
 
+fn dev_perf_enabled() -> bool {
+    cfg!(debug_assertions) || std::env::var("VITE_DEV_PERF").as_deref() == Ok("1")
+}
+
+/// Relays dev-only frontend performance reports to stderr for scripts/perf.
 #[tauri::command]
-fn dev_perf_report(app: AppHandle, report: String) {
-    if cfg!(debug_assertions) || std::env::var("VITE_DEV_PERF").as_deref() == Ok("1") {
+fn dev_perf_report(report: String) {
+    if dev_perf_enabled() {
         eprintln!("[DEV_PERF] frontend_report={report}");
-        if report.contains("\"event\":\"fixture-ready\"")
-            && let Some(window) = app.get_webview_window("main")
-        {
-            let _ = window.show();
-            let _ = window.set_focus();
-        }
     }
+}
+
+/// Dev-only: resizes the panel through GTK, standing in for a WM resize drag in
+/// the perf harness (scenario S8). Refused outside perf-enabled builds.
+#[tauri::command]
+fn dev_perf_resize(app: AppHandle, width: f64, height: f64) -> Result<(), String> {
+    if !dev_perf_enabled() {
+        return Err("dev_perf_resize is only available in perf builds".into());
+    }
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "The panel window is missing".to_string())?;
+    window
+        .set_size(tauri::LogicalSize::new(width, height))
+        .map_err(|error| error.to_string())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -108,6 +122,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             search::save_all_view_filters,
             search::get_profile_pending_high_counts,
             dev_perf_report,
+            dev_perf_resize,
             window::set_window_title,
             window::get_window_state,
             window::save_window_state,

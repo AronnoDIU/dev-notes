@@ -1,0 +1,33 @@
+{
+  "$comment": "Thresholds for `npm run perf -- --check`. Mirrors the budgets in docs/perf-notes.md. frameP95Ms is 60 Hz; droppedFrames is relative to the measured refresh interval.",
+  "scenarios": [
+    {
+      "prefix": "S1",
+      "frameP95Ms": 16.7,
+      "keyToPaintP95Ms": 50,
+      "maxLongTasks": 0,
+      "maxIpcPerChar": 0.05,
+      "maxCommitsPerChar": 0.05
+    },
+    { "prefix": "S2", "frameP95Ms": 16.7, "keyToPaintP95Ms": 50, "maxLongTasks": 0 },
+    { "prefix": "S3", "frameP95Ms": 16.7, "keyToPaintP95Ms": 50, "maxLongTasks": 0 },
+    { "prefix": "S4", "frameP95Ms": 16.7, "keyToPaintP95Ms": 50, "maxLongTasks": 0 },
+    {
+      "prefix": "S5",
+      "frameP95Ms": 16.7,
+      "keyToPaintP95Ms": 100,
+      "maxDroppedFrames": 0,
+      "maxLongTasks": 0
+    },
+    {
+      "prefix": "S6",
+      "frameP95Ms": 16.7,
+      "keyToPaintP95Ms": 50,
+      "maxDroppedFrames": 0,
+      "maxLongTasks": 0
+    },
+    { "prefix": "S7", "frameP95Ms": 16.7, "maxDroppedFrames": 0, "maxLongTasks": 0 },
+    { "prefix": "S8", "frameP95Ms": 16.7, "maxLongTasks": 0 },
+    { "prefix": "S9", "frameP95Ms": 16.7, "maxLongTasks": 0 }
+  ]
+}

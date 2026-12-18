@@ -1,0 +1,535 @@
+// Dev-only scripted performance harness. It seeds a fixture through the normal
+// IPC commands (mock backend in Chrome, real SQLite in Tauri), then drives the
+// real DOM through scenarios S1-S9 and reports frame pacing, interaction
+// latency, long tasks, IPC and React commit counts. S10 (startup) is measured by
+// scripts/perf/run.mjs from outside the page.
+import type { Editor } from "@tiptap/core";
+import { invoke } from "../../store/tauri";
+import type { Note, Profile, Task } from "../../store/types";
+import type { CaptureReport } from "../../editor/devPerf";
+
+export const FIXTURE_SIZES = [10, 200, 1000] as const;
+const fixtureTitle = (size: number) => `Perf · ${size} tasks`;
+const SEARCH_CORPUS_TITLE = "Perf · search corpus";
+const WORK_PROFILE = "Perf work";
+
+const WORDS = (
+  "review deploy design document workflow release integration tests refactor parser " +
+  "migrate database schema update dependency audit sidebar animation editor checklist " +
+  "profile settings search index spellcheck suggestion benchmark measure latency frame " +
+  "budget cache worker thread render layout paint compositor webview window handle panel"
+).split(" ");
+
+export interface HarnessOptions {
+  sizes?: number[];
+  searchCorpus?: number;
+  scenarios?: string[];
+}
+
+export interface ScenarioResult extends CaptureReport {
+  scenario: string;
+  perCharacter?: Record<string, number>;
+  notes?: string[];
+}
+
+export interface HarnessResult {
+  environment: Record<string, unknown>;
+  seedMs: number;
+  results: ScenarioResult[];
+  errors: string[];
+}
+
+declare global {
+  interface Window {
+    __PERF_HARNESS__?: { run: (options?: HarnessOptions) => Promise<HarnessResult> };
+    __PERF_RESULT__?: HarnessResult;
+  }
+}
+
+const isTauri = () => "__TAURI_INTERNALS__" in window;
+const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
+const nextFrame = () => new Promise((resolve) => window.requestAnimationFrame(resolve));
+
+async function waitFor<T>(probe: () => T | null | undefined | false, timeoutMs = 8000) {
+  const deadline = performance.now() + timeoutMs;
+  for (;;) {
+    const value = probe();
+    if (value) return value;
+    if (performance.now() > deadline)
+      throw new Error(`timed out: ${probe.toString().slice(0, 120)}`);
+    await nextFrame();
+  }
+}
+
+const $ = <T extends Element = HTMLElement>(selector: string, root: ParentNode = document) =>
+  root.querySelector<T & Element>(selector) as T | null;
+const $$ = <T extends Element = HTMLElement>(selector: string, root: ParentNode = document) =>
+  Array.from(root.querySelectorAll<T & Element>(selector)) as T[];
+const perf = () => {
+  const api = window.__DEV_PERF__;
+  if (!api) throw new Error("DEV_PERF is not enabled");
+  return api;
+};
+
+function sentence(seed: number) {
+  const length = 5 + (seed % 7);
+  return Array.from({ length }, (_, index) => WORDS[(seed * 7 + index * 13) % WORDS.length])
+    .join(" ")
+    .replace(/^./u, (first) => first.toUpperCase());
+}
+
+async function seedNote(profileId: string, title: string, size: number, existing: Note[]) {
+  const found = existing.find((note) => note.title === title);
+  const note = found ?? (await invoke<Note>("create_note", { profileId, title }));
+  const current = await invoke<Task[]>("list_tasks", { noteId: note.id });
+  for (let start = current.length; start < size; start += 250) {
+    const batch = Math.min(250, size - start);
+    await Promise.all(
+      Array.from({ length: batch }, (_, offset) => {
+        const index = start + offset;
+        return invoke<Task>("create_task", {
+          noteId: note.id,
+          text: sentence(index),
+          position: index,
+          // ~5% high, ~10% medium, ~15% low; the rest unprioritized.
+          priority: index % 20 === 3 ? 3 : index % 10 === 5 ? 2 : index % 7 === 1 ? 1 : 0,
+        });
+      }),
+    );
+  }
+  return note;
+}
+
+let seeded: ReturnType<typeof seedFixtureOnce> | null = null;
+
+/** Idempotently seeds fixtures through IPC. Runs before React mounts. */
+export function seedFixture(options: HarnessOptions = {}) {
+  seeded ??= seedFixtureOnce(options);
+  return seeded;
+}
+
+async function seedFixtureOnce(options: HarnessOptions) {
+  const started = performance.now();
+  const sizes = options.sizes ?? [...FIXTURE_SIZES];
+  let profiles = await invoke<Profile[]>("list_profiles");
+  const personal = profiles.find((profile) => profile.is_default) ?? profiles[0];
+  let work = profiles.find((profile) => profile.name === WORK_PROFILE);
+  if (!work) {
+    work = await invoke<Profile>("create_profile", {
+      name: WORK_PROFILE,
+      icon: "W",
+      color: "#358e80",
+      position: profiles.length,
+    });
+    profiles = [...profiles, work];
+  }
+  const personalNotes = await invoke<Note[]>("list_notes", { profileId: personal.id });
+  for (const size of sizes) await seedNote(personal.id, fixtureTitle(size), size, personalNotes);
+  const workNotes = await invoke<Note[]>("list_notes", { profileId: work.id });
+  await seedNote(work.id, "Perf · work notes", 40, workNotes);
+  await seedNote(work.id, SEARCH_CORPUS_TITLE, options.searchCorpus ?? 10_000, workNotes);
+  // Clean typing/toggle residue from earlier runs so every run starts identical.
+  for (const size of sizes) {
+    const note = (await invoke<Note[]>("list_notes", { profileId: personal.id })).find(
+      (item) => item.title === fixtureTitle(size),
+    );
+    if (!note) continue;
+    const tasks = await invoke<Task[]>("list_tasks", { noteId: note.id });
+    await Promise.all(
+      tasks
+        .filter((task) => task.done || task.text !== sentence(task.position))
+        .map((task) =>
+          invoke("update_task", {
+            taskId: task.id,
+            text: sentence(task.position),
+            done: false,
+            priority: task.priority,
+            position: task.position,
+          }),
+        ),
+    );
+  }
+  return { personal, work, seedMs: Math.round(performance.now() - started) };
+}
+
+// ---------------------------------------------------------------- DOM driving
+
+function setInputValue(input: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  setter?.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function setSelectValue(select: HTMLSelectElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+  setter?.call(select, value);
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+function key(target: EventTarget, keyName: string, init: KeyboardEventInit = {}) {
+  target.dispatchEvent(
+    new KeyboardEvent("keydown", { key: keyName, bubbles: true, cancelable: true, ...init }),
+  );
+}
+
+async function showSidebar() {
+  const back = $<HTMLButtonElement>('button[aria-label="Show notes"]');
+  if ($(".sidebar")) return;
+  back?.click();
+  await waitFor(() => $(".sidebar"));
+}
+
+async function selectProfile(name: string) {
+  await showSidebar();
+  const tab = await waitFor(() =>
+    $$<HTMLButtonElement>(".profile-tab").find((button) => button.textContent?.includes(name)),
+  );
+  tab.click();
+  await waitFor(() => tab.classList.contains("is-active"));
+}
+
+async function openNote(profileName: string, title: string) {
+  await selectProfile(profileName);
+  const button = await waitFor(() =>
+    $$<HTMLButtonElement>(".note-select").find((item) => item.textContent?.includes(title)),
+  );
+  button.click();
+  await waitFor(() => !$(".sidebar") && $$(".task-row").length > 0);
+  const workspace = $<HTMLElement>(".workspace");
+  if (workspace) workspace.scrollTop = 0;
+  await sleep(300);
+}
+
+async function activateFirstTask(): Promise<Editor> {
+  const preview = await waitFor(() => $<HTMLElement>(".task-row .task-text-preview"));
+  preview.click();
+  const { editor } = await waitFor(() => window.__DEV_PERF_EDITOR__);
+  editor.commands.focus("end");
+  await sleep(200);
+  return editor;
+}
+
+function typeCharacter(editor: Editor, character: string) {
+  // Mirrors ProseMirror's text input path: handleTextInput props (input rules)
+  // first, then a plain insertText transaction.
+  const view = editor.view;
+  const { from, to } = view.state.selection;
+  const handled = view.someProp("handleTextInput", (handler) =>
+    handler(view, from, to, character, () => view.state.tr.insertText(character, from, to)),
+  );
+  if (!handled) view.dispatch(view.state.tr.insertText(character, from, to));
+}
+
+async function measure(label: string, action: () => void | Promise<void>) {
+  const startedAt = performance.now();
+  await action();
+  return perf().measureNextPaint(label, startedAt);
+}
+
+function finish(scenario: string, extra: Partial<ScenarioResult> = {}): ScenarioResult {
+  const report = perf().end();
+  if (!report) throw new Error(`no capture for ${scenario}`);
+  return { ...report, scenario, ...extra };
+}
+
+// ---------------------------------------------------------------- scenarios
+
+const TYPING_TEXT =
+  "Review the deployment checklist and fix teh flaky integration tests before release. " +
+  "Measure frame budget and render latency in the webview, then update the design document. ";
+
+async function s1Typing(size: number, personal: string): Promise<ScenarioResult> {
+  await openNote(personal, fixtureTitle(size));
+  const editor = await activateFirstTask();
+  editor.commands.setContent("Draft ");
+  editor.commands.focus("end");
+  await sleep(900);
+  const text = TYPING_TEXT.repeat(2).slice(0, 200);
+  perf().begin(`S1 typing ${size}`);
+  const paints: Array<Promise<number>> = [];
+  let tabAccepts = 0;
+  for (const character of text) {
+    const startedAt = performance.now();
+    typeCharacter(editor, character);
+    paints.push(perf().measureNextPaint("type", startedAt));
+    await sleep(30); // ~33 characters per second: fast typing.
+  }
+  // Tab-accept: type a prefix with a known completion, accept the ghost text.
+  for (const prefix of [" dep", " wor", " des"]) {
+    for (const character of prefix) typeCharacter(editor, character);
+    await nextFrame();
+    if (editor.view.dom.querySelector(".ghost-text")) {
+      tabAccepts += 1;
+      paints.push(measure("tab-accept", () => key(editor.view.dom, "Tab")));
+    }
+    await sleep(60);
+  }
+  await Promise.all(paints);
+  await sleep(1200); // let debounced spellcheck (250 ms) and save (350 + 400 ms) land.
+  const result = finish(`S1 typing (${size} tasks)`);
+  const chars = text.length;
+  const per = (value: number) => Number((value / chars).toFixed(3));
+  result.perCharacter = {
+    ipc: per(result.ipcTotal),
+    transactions: per(result.transactions),
+    reactCommits: per(result.commitTotal),
+    decorationBuilds: per(
+      Object.values(result.decorationBuilds).reduce((sum, value) => sum + value, 0),
+    ),
+  };
+  result.notes = [`tab-accepts=${tabAccepts}`];
+  editor.commands.blur();
+  await sleep(300);
+  return result;
+}
+
+async function s2Checkbox(personal: string): Promise<ScenarioResult> {
+  await openNote(personal, fixtureTitle(200));
+  perf().begin("S2 checkbox");
+  for (let index = 0; index < 5; index += 1) {
+    const checkbox = await waitFor(
+      () => $$<HTMLButtonElement>(".task-row:not(.is-done) .task-checkbox")[2],
+    );
+    await measure("checkbox", () => checkbox.click());
+    await sleep(450);
+  }
+  // Restore: scroll to the done tasks at the bottom and reopen them.
+  const workspace = $<HTMLElement>(".workspace");
+  if (workspace) workspace.scrollTop = workspace.scrollHeight;
+  await sleep(400);
+  for (let index = 0; index < 5; index += 1) {
+    const checkbox = await waitFor(() => $<HTMLButtonElement>(".task-row.is-done .task-checkbox"));
+    await measure("checkbox", () => checkbox.click());
+    await sleep(450);
+  }
+  return finish("S2 checkbox toggle (200 tasks)");
+}
+
+/** Scrolls the virtualized list until the row for `taskId` is rendered. */
+async function revealTask(taskId: string) {
+  const selector = `.task-row[data-task-id="${CSS.escape(taskId)}"]`;
+  const workspace = await waitFor(() => $<HTMLElement>(".workspace"));
+  workspace.scrollTop = 0;
+  await nextFrame();
+  await nextFrame();
+  while (!$(selector) && workspace.scrollTop + workspace.clientHeight < workspace.scrollHeight) {
+    workspace.scrollTop += workspace.clientHeight / 2;
+    await nextFrame();
+    await nextFrame();
+  }
+  const row = await waitFor(() => $<HTMLElement>(selector));
+  row.scrollIntoView({ block: "center" });
+  await sleep(150);
+  return row;
+}
+
+async function s3Priority(personal: string): Promise<ScenarioResult> {
+  await openNote(personal, fixtureTitle(200));
+  const tasks = await invoke<Task[]>("list_tasks", {
+    noteId: (await invoke<Note[]>("list_notes", { profileId: null })).find(
+      (note) => note.title === fixtureTitle(200),
+    )?.id,
+  });
+  // A mid-list unprioritized task: each click (none -> low -> medium -> high ->
+  // none) re-sorts it to a different group, exercising the reorder path.
+  const target = tasks
+    .filter((task) => task.priority === 0)
+    .sort((a, b) => a.position - b.position)[40];
+  perf().begin("S3 priority");
+  for (let step = 0; step < 4; step += 1) {
+    perf().pause();
+    const row = await revealTask(target.id);
+    perf().resume();
+    const chip = $<HTMLButtonElement>(".priority-chip", row);
+    await measure("priority", () => chip?.click());
+    await sleep(450);
+  }
+  return finish("S3 priority change (200 tasks)");
+}
+
+async function s4Profiles(personal: string, work: string): Promise<ScenarioResult> {
+  await showSidebar();
+  await selectProfile(personal);
+  await sleep(300);
+  perf().begin("S4 profiles");
+  for (let cycle = 0; cycle < 3; cycle += 1) {
+    for (const name of [work, personal]) {
+      const tab = $$<HTMLButtonElement>(".profile-tab").find((button) =>
+        button.textContent?.includes(name),
+      );
+      if (!tab) throw new Error(`missing profile tab ${name}`);
+      await measure("profile-switch", () => tab.click());
+      await waitFor(() => $(".note-select"));
+      await sleep(250);
+    }
+  }
+  const all = await waitFor(() => $<HTMLButtonElement>(".profile-tab.all-tab"));
+  await measure("all-view-open", () => all.click());
+  await waitFor(() => $(".all-view-filters"));
+  await sleep(400);
+  const selects = $$<HTMLSelectElement>(".all-view-filters select");
+  for (const select of selects) {
+    const original = select.value;
+    const alternative = Array.from(select.options).find((option) => option.value !== original);
+    if (!alternative) continue;
+    await measure("filter-change", () => setSelectValue(select, alternative.value));
+    await sleep(400);
+    await measure("filter-change", () => setSelectValue(select, original));
+    await sleep(400);
+  }
+  const result = finish("S4 profile switch + All view");
+  await selectProfile(personal);
+  return result;
+}
+
+async function s5Search(personal: string): Promise<ScenarioResult> {
+  await openNote(personal, fixtureTitle(10));
+  perf().begin("S5 search");
+  const notes: string[] = [];
+  for (let round = 0; round < 3; round += 1) {
+    await measure("ctrl-k-open", () => key(window, "k", { ctrlKey: true }));
+    const input = await waitFor(() => $<HTMLInputElement>(".search-overlay input"));
+    // "All profiles" scope so the 10k-task corpus is searched.
+    $$<HTMLButtonElement>(".search-scope button")[1]?.click();
+    await sleep(120);
+    let value = "";
+    let lastKeystroke = 0;
+    for (const character of "review deploy") {
+      value += character;
+      lastKeystroke = performance.now();
+      setInputValue(input, value);
+      await sleep(70);
+    }
+    await waitFor(() => $(".search-result"), 4000);
+    const resultsMs = performance.now() - lastKeystroke;
+    notes.push(`round ${round}: results ${resultsMs.toFixed(0)} ms after last keystroke`);
+    await perf().measureNextPaint("search-results", lastKeystroke);
+    await sleep(200);
+    await measure("overlay-close", () => key(input, "Escape"));
+    await waitFor(() => !$(".search-overlay"));
+    await sleep(250);
+  }
+  return finish("S5 Ctrl+K search (10k corpus)", { notes });
+}
+
+async function s6Settings(): Promise<ScenarioResult> {
+  perf().begin("S6 settings");
+  for (let round = 0; round < 2; round += 1) {
+    const open = await waitFor(() => $<HTMLButtonElement>('button[aria-label="Open settings"]'));
+    await measure("settings-open", () => open.click());
+    const screen = await waitFor(() => $(".settings-screen"));
+    await sleep(300);
+    for (const checkbox of $$<HTMLInputElement>('input[type="checkbox"]', screen)) {
+      if (checkbox.closest(".autostart-option")) continue; // writes a desktop entry.
+      await measure("settings-change", () => checkbox.click());
+      await sleep(250);
+      await measure("settings-change", () => checkbox.click());
+      await sleep(250);
+    }
+    for (const select of $$<HTMLSelectElement>("select", screen)) {
+      const label = select.closest("label")?.textContent?.toLowerCase() ?? "";
+      if (label.includes("monitor") || label.includes("display")) continue;
+      const original = select.value;
+      const alternative = Array.from(select.options).find((option) => option.value !== original);
+      if (!alternative) continue;
+      await measure("settings-change", () => setSelectValue(select, alternative.value));
+      await sleep(350);
+      await measure("settings-change", () => setSelectValue(select, original));
+      await sleep(350);
+    }
+    const back = $<HTMLButtonElement>('button[aria-label="Back to notes"]', screen);
+    await measure("settings-close", () => back?.click());
+    await sleep(300);
+  }
+  return finish("S6 settings open/change/close");
+}
+
+async function s7HideShow(): Promise<ScenarioResult[]> {
+  const shell = await waitFor(() => $<HTMLElement>(".app-shell"));
+  perf().begin("S7 slide out");
+  const transitionDone = new Promise<void>((resolve) => {
+    const done = () => resolve();
+    shell.addEventListener("transitionend", done, { once: true });
+    window.setTimeout(done, 700);
+  });
+  await invoke("hide_panel");
+  await transitionDone;
+  const out = finish("S7 hide (slide out)");
+  await sleep(500);
+  perf().begin("S7 slide in");
+  await invoke("show_panel");
+  await sleep(600);
+  const into = finish("S7 show (slide in)");
+  return [out, into];
+}
+
+async function s8Resize(): Promise<ScenarioResult> {
+  const root = document.getElementById("root");
+  const tauri = isTauri();
+  perf().begin("S8 resize");
+  const startedAt = performance.now();
+  while (performance.now() - startedAt < 3000) {
+    const phase = (performance.now() - startedAt) / 1000;
+    const width = Math.round(380 + 80 * Math.sin(phase * Math.PI * 2));
+    if (tauri) void invoke("dev_perf_resize", { width, height: 800 });
+    else if (root) root.style.width = `${width}px`;
+    await nextFrame();
+  }
+  if (root) root.style.width = "";
+  await sleep(1000); // window-state persistence debounce lands inside the capture.
+  return finish(tauri ? "S8 resize (GTK set_size per frame)" : "S8 resize (container width)");
+}
+
+async function s9Scroll(personal: string): Promise<ScenarioResult> {
+  await openNote(personal, fixtureTitle(1000));
+  const workspace = await waitFor(() => $<HTMLElement>(".workspace"));
+  perf().begin("S9 scroll");
+  const startedAt = performance.now();
+  while (performance.now() - startedAt < 2500) {
+    workspace.scrollTop += 48;
+    await nextFrame();
+  }
+  while (workspace.scrollTop > 0 && performance.now() - startedAt < 4000) {
+    workspace.scrollTop -= 96;
+    await nextFrame();
+  }
+  return finish("S9 scroll (1000 tasks)");
+}
+
+export async function runHarness(options: HarnessOptions = {}): Promise<HarnessResult> {
+  const errors: string[] = [];
+  const results: ScenarioResult[] = [];
+  const { personal, work, seedMs } = await seedFixture(options);
+  await waitFor(() => $(".profile-tab"), 15000);
+  const sizes = options.sizes ?? [...FIXTURE_SIZES];
+  const wanted = (id: string) => !options.scenarios || options.scenarios.includes(id);
+  const steps: Array<[string, () => Promise<ScenarioResult | ScenarioResult[]>]> = [
+    ...sizes.map((size): [string, () => Promise<ScenarioResult>] => [
+      "S1",
+      () => s1Typing(size, personal.name),
+    ]),
+    ["S2", () => s2Checkbox(personal.name)],
+    ["S3", () => s3Priority(personal.name)],
+    ["S4", () => s4Profiles(personal.name, work.name)],
+    ["S5", () => s5Search(personal.name)],
+    ["S6", () => s6Settings()],
+    ["S7", () => s7HideShow()],
+    ["S8", () => s8Resize()],
+    ["S9", () => s9Scroll(personal.name)],
+  ];
+  for (const [id, step] of steps) {
+    if (!wanted(id)) continue;
+    try {
+      const result = await step();
+      results.push(...(Array.isArray(result) ? result : [result]));
+    } catch (error) {
+      perf().end();
+      errors.push(`${id}: ${String(error)}`);
+      console.error("[PERF_HARNESS]", id, error);
+    }
+    await sleep(300);
+  }
+  const output = { environment: perf().environment(), seedMs, results, errors };
+  window.__PERF_RESULT__ = output;
+  return output;
+}
