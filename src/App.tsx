@@ -67,8 +67,6 @@ import "./App.css";
 
 const profileColors = ["#7968f5", "#e17d54", "#358e80", "#c55d91", "#6687ca"];
 
-const noop = () => undefined;
-
 function formatNoteTitle(): string {
   return new Intl.DateTimeFormat(undefined, {
     dateStyle: "medium",
@@ -118,7 +116,6 @@ function WorkspaceApp() {
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
   const [pendingSearchHit, setPendingSearchHit] = useState<SearchHit | null>(null);
   const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(null);
-  const [prewarmOverlays, setPrewarmOverlays] = useState(false);
   const filtersLoaded = useRef(false);
   const createNoteAction = useRef<() => void>(() => undefined);
   const dragSession = useRef<{
@@ -858,27 +855,6 @@ function WorkspaceApp() {
     [setError],
   );
 
-  // WebKitGTK delays the first frame that shows a new overlay by ~50-100 ms
-  // (GPU-side warm-up; the main thread is idle). Rendering the overlays once,
-  // invisibly, while the app is idle after startup moves that cost off the
-  // first real open. Measured in docs/perf-notes.md (Stage 2).
-  const overlaysPrewarmed = useRef(false);
-  useEffect(() => {
-    if (overlaysPrewarmed.current || loading || !windowState) return;
-    overlaysPrewarmed.current = true;
-    let frame = 0;
-    const timer = window.setTimeout(() => {
-      setPrewarmOverlays(true);
-      frame = window.requestAnimationFrame(() => {
-        frame = window.requestAnimationFrame(() => setPrewarmOverlays(false));
-      });
-    }, 400);
-    return () => {
-      window.clearTimeout(timer);
-      window.cancelAnimationFrame(frame);
-    };
-  }, [loading, windowState]);
-
   const handleRebuildSuggestionIndex = useCallback(async () => {
     try {
       await rebuildSuggestionIndex();
@@ -1317,24 +1293,6 @@ function WorkspaceApp() {
               )}
             </div>
           </PerfProfiler>
-        ) : null}
-        {prewarmOverlays && windowState ? (
-          <div className="prewarm-layer" aria-hidden="true" inert>
-            <SearchOverlay currentProfileId="" autoFocus={false} onClose={noop} onOpen={noop} />
-            <div className="settings-overlay">
-              <WindowSettings
-                state={windowState}
-                monitors={monitors}
-                onClose={noop}
-                onSave={noop}
-                suggestionSettings={suggestionSettings}
-                spellSettings={spellSettings}
-                onSaveSuggestionSettings={noop}
-                onSaveSpellSettings={noop}
-                onRebuildSuggestionIndex={noop}
-              />
-            </div>
-          </div>
         ) : null}
         <button
           className="resize-grip resize-east"
