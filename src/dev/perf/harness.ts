@@ -556,10 +556,10 @@ async function s11EnterNewTask(personal: string): Promise<ScenarioResult> {
 
 /** Micro-benchmark: cost of building a TipTap editor vs swapping its content. */
 async function e1EditorCosts(): Promise<ScenarioResult> {
-  const [{ Editor }, { default: StarterKit }, { GhostText }, { Spellcheck }, { EditorState }] =
+  const [{ Editor }, { taskSchemaExtensions }, { GhostText }, { Spellcheck }, { EditorState }] =
     await Promise.all([
       import("@tiptap/core"),
-      import("@tiptap/starter-kit"),
+      import("../../editor/taskSchema"),
       import("../../editor/extensions/ghostText"),
       import("../../editor/extensions/spellcheck"),
       import("@tiptap/pm/state"),
@@ -567,7 +567,7 @@ async function e1EditorCosts(): Promise<ScenarioResult> {
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;left:-9999px;top:0;width:300px";
   document.body.append(host);
-  const extensions = () => [StarterKit, GhostText, Spellcheck];
+  const extensions = () => [...taskSchemaExtensions, GhostText, Spellcheck];
   perf().begin("E1 editor costs");
   const create: number[] = [];
   const destroy: number[] = [];

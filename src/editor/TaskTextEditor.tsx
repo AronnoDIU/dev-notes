@@ -1,8 +1,8 @@
 import { useEditor, EditorContent } from "@tiptap/react";
-import StarterKit from "@tiptap/starter-kit";
 import { type Editor } from "@tiptap/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GhostText, refreshGhostText } from "./extensions/ghostText";
+import { taskSchemaExtensions } from "./taskSchema";
 import {
   clearIgnoredSpellWord,
   refreshSpellcheck,
@@ -128,7 +128,7 @@ export function TaskTextEditor({
 
   const extensions = useMemo(
     () => [
-      StarterKit,
+      ...taskSchemaExtensions,
       GhostText.configure({
         enabled: () => settings.current.suggestionSettings.enabled,
         minimumPrefixLength: () => settings.current.suggestionSettings.minimum_prefix_length,

@@ -25,7 +25,6 @@ opt-level = 2
 
 [dependencies]
 tauri = { version = "2", features = ["tray-icon"] } # System tray is the recovery path for a hidden panel.
-tauri-plugin-opener = "2"
 # Provides the required single-process activation/toggle behavior over DBus on Linux.
 tauri-plugin-single-instance = "2"
 # Provides an optional cross-platform login startup entry controlled from Settings.

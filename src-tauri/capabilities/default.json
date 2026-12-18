@@ -5,7 +5,6 @@
   "windows": ["main", "handle"],
   "permissions": [
     "core:default",
-    "opener:default",
     "core:window:allow-start-resize-dragging",
     "core:window:allow-set-position"
   ]
