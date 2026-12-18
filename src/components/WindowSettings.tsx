@@ -44,6 +44,8 @@ export function WindowSettings({
           onClick={onClose}
           aria-label="Back to notes"
           title="Back to notes"
+          // Move focus into the dialog so keyboard users start here.
+          autoFocus
         >
           <Icon name="back" />
         </button>

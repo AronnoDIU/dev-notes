@@ -70,6 +70,25 @@ import "./App.css";
 
 const profileColors = ["#7968f5", "#e17d54", "#358e80", "#c55d91", "#6687ca"];
 
+/** Up/Down move between menu items; Home/End jump to the ends. */
+function handleMenuKeyDown(event: React.KeyboardEvent<HTMLElement>) {
+  const items = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  const index = items.indexOf(document.activeElement as HTMLElement);
+  const next =
+    event.key === "ArrowDown"
+      ? (index + 1) % items.length
+      : event.key === "ArrowUp"
+        ? (index - 1 + items.length) % items.length
+        : event.key === "Home"
+          ? 0
+          : event.key === "End"
+            ? items.length - 1
+            : -1;
+  if (next < 0) return;
+  event.preventDefault();
+  items[next]?.focus();
+}
+
 function formatEdited(updatedAt: number) {
   return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(
     new Date(updatedAt * 1000),
@@ -102,6 +121,7 @@ function WorkspaceApp() {
   // The backend keeps the panel unmapped until the first render with data has
   // committed, so it appears painted (no empty-window flash).
   const reportedReady = useRef(false);
+  const sizeMenuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (loading || reportedReady.current) return;
     reportedReady.current = true;
@@ -135,6 +155,21 @@ function WorkspaceApp() {
   const [pendingSearchHit, setPendingSearchHit] = useState<SearchHit | null>(null);
   const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(null);
 
+  // Overlays take focus when they open and give it back when they close.
+  const overlayOpen = searchOpen || settingsOpen || shortcutHelpOpen;
+  const focusBeforeOverlay = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (overlayOpen) {
+      focusBeforeOverlay.current ??= document.activeElement as HTMLElement | null;
+      return;
+    }
+    const previous = focusBeforeOverlay.current;
+    focusBeforeOverlay.current = null;
+    if (previous?.isConnected) previous.focus({ preventScroll: true });
+  }, [overlayOpen]);
+  useEffect(() => {
+    if (sizeMenuOpen) sizeMenuRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+  }, [sizeMenuOpen]);
   const filtersLoaded = useRef(false);
   const createNoteAction = useRef<() => void>(() => undefined);
   const dragSession = useRef<{
@@ -1153,7 +1188,13 @@ function WorkspaceApp() {
                   <Icon name="width" />
                 </button>
                 {sizeMenuOpen ? (
-                  <div className="size-menu" role="menu" aria-label="Panel width presets">
+                  <div
+                    className="size-menu"
+                    role="menu"
+                    aria-label="Panel width"
+                    ref={sizeMenuRef}
+                    onKeyDown={handleMenuKeyDown}
+                  >
                     {(["S", "M", "L"] as const).map((preset) => (
                       <button
                         key={preset}
@@ -1309,7 +1350,7 @@ function WorkspaceApp() {
         {shortcutHelpOpen ? <ShortcutHelp onClose={() => setShortcutHelpOpen(false)} /> : null}
         {settingsOpen ? (
           <PerfProfiler id="settings">
-            <div className="settings-overlay">
+            <div className="settings-overlay" role="dialog" aria-modal="true" aria-label="Settings">
               {windowState ? (
                 <WindowSettings
                   state={windowState}

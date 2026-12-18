@@ -20,6 +20,7 @@ export function ShortcutHelp({ onClose }: ShortcutHelpProps) {
           className="icon-button"
           type="button"
           aria-label="Close shortcuts"
+          autoFocus
           onClick={onClose}
         >
           <Icon name="close" />
