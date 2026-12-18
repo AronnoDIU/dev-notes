@@ -1,0 +1,192 @@
+{
+  "event": "harness-result",
+  "environment": {
+    "userAgent": "Mozilla/5.0 (X11; Ubuntu; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/60.5 Safari/605.1.15",
+    "devicePixelRatio": 1,
+    "viewport": "460x1408",
+    "entryTypes": [
+      "event",
+      "first-input",
+      "largest-contentful-paint",
+      "mark",
+      "measure",
+      "navigation",
+      "paint",
+      "resource"
+    ],
+    "reducedMotion": false,
+    "hasFocus": false
+  },
+  "seedMs": 46,
+  "results": [
+    {
+      "label": "S2 checkbox",
+      "wallMs": 5058,
+      "frames": {
+        "frames": 314,
+        "durationMs": 5048,
+        "p50Ms": 16,
+        "p95Ms": 17,
+        "p99Ms": 17,
+        "maxMs": 17,
+        "over16_7ms": 31,
+        "over33ms": 0,
+        "over50ms": 0,
+        "droppedFrames": 0,
+        "refreshMs": 16.67
+      },
+      "interactions": {
+        "checkbox": {
+          "count": 10,
+          "p50Ms": 16,
+          "p95Ms": 18,
+          "maxMs": 18
+        }
+      },
+      "ipc": {
+        "update_task": 10,
+        "get_profile_pending_high_counts": 10
+      },
+      "ipcTotal": 20,
+      "transactions": 0,
+      "decorationBuilds": {},
+      "commits": {},
+      "commitTotal": 0,
+      "longTasks": {
+        "count": 0,
+        "maxMs": 0,
+        "labels": []
+      },
+      "slowSpans": [],
+      "events": [],
+      "scenario": "S2 checkbox toggle (200 tasks)"
+    },
+    {
+      "label": "S3 priority",
+      "wallMs": 2752,
+      "frames": {
+        "frames": 112,
+        "durationMs": 1800,
+        "p50Ms": 16,
+        "p95Ms": 17,
+        "p99Ms": 17,
+        "maxMs": 17,
+        "over16_7ms": 8,
+        "over33ms": 0,
+        "over50ms": 0,
+        "droppedFrames": 0,
+        "refreshMs": 16.67
+      },
+      "interactions": {
+        "priority": {
+          "count": 4,
+          "p50Ms": 12,
+          "p95Ms": 12,
+          "maxMs": 12
+        }
+      },
+      "ipc": {
+        "update_task": 4,
+        "get_profile_pending_high_counts": 4
+      },
+      "ipcTotal": 8,
+      "transactions": 0,
+      "decorationBuilds": {},
+      "commits": {},
+      "commitTotal": 0,
+      "longTasks": {
+        "count": 0,
+        "maxMs": 0,
+        "labels": []
+      },
+      "slowSpans": [],
+      "events": [],
+      "scenario": "S3 priority change (200 tasks)"
+    },
+    {
+      "label": "S11 enter",
+      "wallMs": 2225,
+      "frames": {
+        "frames": 137,
+        "durationMs": 2201,
+        "p50Ms": 16,
+        "p95Ms": 17,
+        "p99Ms": 21,
+        "maxMs": 26,
+        "over16_7ms": 13,
+        "over33ms": 0,
+        "over50ms": 0,
+        "droppedFrames": 1,
+        "refreshMs": 16.67
+      },
+      "interactions": {
+        "enter-new-task": {
+          "count": 5,
+          "p50Ms": 150,
+          "p95Ms": 158,
+          "maxMs": 158
+        }
+      },
+      "ipc": {
+        "create_task": 5,
+        "update_task": 245,
+        "spell_check_words": 1,
+        "get_profile_pending_high_counts": 5
+      },
+      "ipcTotal": 256,
+      "transactions": 21,
+      "decorationBuilds": {
+        "spellcheck": 1
+      },
+      "commits": {},
+      "commitTotal": 0,
+      "longTasks": {
+        "count": 0,
+        "maxMs": 0,
+        "labels": []
+      },
+      "slowSpans": [],
+      "events": [],
+      "scenario": "S11 Enter inserts task (1000 tasks)"
+    }
+  ],
+  "errors": [],
+  "runtime": "tauri-release",
+  "startup": {
+    "event": "startup",
+    "timeOriginEpochMs": 1797562058439,
+    "domContentLoadedMs": 29,
+    "contentInDomMs": 125,
+    "firstPaintMs": 624,
+    "interactiveMs": 687,
+    "firstPaintEpochMs": 1797562059063,
+    "interactiveEpochMs": 1797562059126,
+    "jsHeapMb": null
+  },
+  "memory": [
+    {
+      "pid": 138691,
+      "name": "dev-notes",
+      "rssMb": 274.1,
+      "pssMb": 136.2
+    },
+    {
+      "pid": 138706,
+      "name": "WebKitNetworkPr",
+      "rssMb": 51.1,
+      "pssMb": 14.1
+    },
+    {
+      "pid": 138719,
+      "name": "WebKitWebProces",
+      "rssMb": 301.5,
+      "pssMb": 159.9
+    },
+    {
+      "pid": 138720,
+      "name": "WebKitWebProces",
+      "rssMb": 205,
+      "pssMb": 70.9
+    }
+  ]
+}

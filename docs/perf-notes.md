@@ -123,6 +123,36 @@ Breakdown from the startup marks: process start → webview time origin about 41
 
 Bundle (production, no perf flags): JS 721 KB raw / **225 KB gz** (one chunk), CSS 22.6 KB / **5.3 KB gz**.
 
+## Stage 1: typing path and data flow
+
+What Stage 0 showed already done: zero IPC on the keystroke path (local suggestion snapshot, synchronous ghost text, incremental index updates on save), paragraph-scoped spellcheck with a per-word cache, 250 ms debounce and decorations mapped through transactions, a debounced task save (350 ms editor + 400 ms store, flushed on blur), a virtualized task list with FLIP reordering, and search cancellation by request id. Stage 1 fixed what the numbers still flagged.
+
+| Change (commit)                                                               | Metric                                                             | Before                                  | After                                                        |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------ | --------------------------------------- | ------------------------------------------------------------ |
+| Batched `insert_task` command (`perf: insert tasks with one batched command`) | S11 Enter → new task painted, 1000 tasks, release p50/p95          | 150 / 158 ms                            | **70 / 85 ms**                                               |
+|                                                                               | IPC per Enter                                                      | 1 `create_task` + 49 `update_task`      | **1 `insert_task`**                                          |
+| Local badge counts (`perf: update badge counts locally…`)                     | IPC per checkbox/priority click (S2/S3)                            | 2                                       | **1**                                                        |
+| Search debounce 150 → 60 ms (`perf(search): …`)                               | results after last keystroke, 10k corpus, release                  | 156–170 ms                              | **72 ms** (painted p95 89 ms)                                |
+|                                                                               | `search_tasks` calls per 14-character query                        | 1                                       | ~15 (each < 1 ms in SQLite, stale ones discarded)            |
+| Focus new editor in a microtask (`perf: focus a newly activated…`)            | S11 in Chrome                                                      | 50 ms                                   | 33 ms (one frame)                                            |
+| WAL, `synchronous=NORMAL`, page cache, `prepare_cached` (`perf(db): …`)       | 2000 task-update transactions (`write_benchmark`)                  | 67 µs/tx                                | 47 µs/tx                                                     |
+|                                                                               | Hot query plans                                                    | indexed                                 | indexed; now guarded by `db::tests::hot_queries_use_indexes` |
+| Save flushing                                                                 | pending debounced saves on panel hide / pagehide / document hidden | lost if the process quit within ~750 ms | flushed                                                      |
+
+All other scenarios are unchanged within noise (typing key-to-paint p95 16–19 ms at 10/200/1000 tasks, frame max ≤ 24 ms everywhere). Full table: `docs/perf-results/stage1/tauri-release.json`.
+
+### Finding: `beforeunload` throttles WebKitGTK to ~12 fps
+
+The first Stage 1 build ran every note-view scenario at an **80 ms rAF cadence** (S9 scroll p50 80 ms) while the settings overlay stayed at 16 ms. A baseline binary under the same desktop conditions measured 16 ms, so it was the code. Bisecting the new page-lifecycle listeners: with `pagehide` + `visibilitychange` alone, S9 is at 16 ms; **adding a `beforeunload` listener alone brings back the 80 ms cadence.** The save flush therefore uses only `pagehide`, `visibilitychange` and the panel's own slide-out event. This is a hard rule in CONTRIBUTING.
+
+### Not changed, with reasons
+
+- **Web Worker for suggestions**: suggestion lookup is synchronous and below 0.1 ms per keystroke; a worker would add a message hop and could not paint ghost text in the same frame.
+- **Spellcheck**: one `spell_check_words` per 200-character burst, only for unseen words; nothing to remove.
+- **Search debounce of 120–150 ms** (suggested in the brief) cannot meet the ~100 ms budget by construction; 60 ms does.
+- **Remaining S11 cost** (70/85 ms) is mounting a fresh TipTap editor for the new row; addressed in Stage 2.
+- **Chrome-mock-only outlier**: one ~50 ms frame / 74 ms keystroke in S1 at 1000 tasks with no long task or slow span. It never appears in Tauri and is attributed to GC in the mock's structured-clone store.
+
 ---
 
 ## Archive: 2026-12-12 investigation (500-task fixture)
