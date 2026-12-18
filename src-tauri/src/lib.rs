@@ -4,6 +4,7 @@ mod notes;
 mod ordering;
 mod profiles;
 mod search;
+mod snap_instance;
 mod spell;
 mod suggest;
 pub mod sync;
@@ -53,30 +54,60 @@ fn dev_perf_click_handle(app: AppHandle) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+/// Shows the panel, or toggles it for `--toggle`, when the app is launched again.
+fn handle_second_launch(app: &AppHandle, args: &[String]) {
+    let app = app.clone();
+    let toggle = args.iter().any(|argument| argument == "--toggle");
+    tauri::async_runtime::spawn(async move {
+        let result = if toggle {
+            window::toggle_panel(app).await
+        } else {
+            window::show_panel(app).await
+        };
+        if let Err(error) = result {
+            eprintln!("dev-notes: failed to handle second launch: {error}");
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            Some(vec!["--autostart"]),
-        ))
-        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            let app = app.clone();
-            let toggle = args.iter().any(|argument| argument == "--toggle");
-            tauri::async_runtime::spawn(async move {
-                let result = if toggle {
-                    window::toggle_panel(app).await
-                } else {
-                    window::show_panel(app).await
-                };
-                if let Err(error) = result {
-                    eprintln!("dev-notes: failed to handle second launch: {error}");
+    let snap_listener = match snap_instance::socket_path() {
+        Some(path) => {
+            let args: Vec<String> = std::env::args().collect();
+            match snap_instance::acquire(&path, &args) {
+                Ok(snap_instance::Launch::Forwarded) => return Ok(()),
+                Ok(snap_instance::Launch::Primary(listener)) => Some(listener),
+                Err(error) => {
+                    eprintln!(
+                        "dev-notes: single-instance socket unavailable, launching normally: {error}"
+                    );
+                    None
                 }
-            });
-        }))
+            }
+        }
+        None => None,
+    };
+    let mut builder = tauri::Builder::default().plugin(tauri_plugin_autostart::init(
+        tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+        Some(vec!["--autostart"]),
+    ));
+    if snap_listener.is_none() {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            handle_second_launch(app, &args);
+        }));
+    }
+    builder
         .on_window_event(window::on_window_event)
-        .setup(|app| {
+        .setup(move |app| {
             use tauri::Manager;
+
+            if let Some(listener) = snap_listener {
+                let app_handle = app.handle().clone();
+                snap_instance::serve(listener, move |args| {
+                    handle_second_launch(&app_handle, &args);
+                });
+            }
 
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;

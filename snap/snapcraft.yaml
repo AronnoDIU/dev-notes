@@ -30,14 +30,6 @@ platforms:
     build-on: amd64
     build-for: amd64
 
-slots:
-  # tauri-plugin-single-instance owns "<identifier>.SingleInstance" on the
-  # session bus; strict confinement only allows names declared here.
-  daymark-single-instance:
-    interface: dbus
-    bus: session
-    name: com.aronno.devnotes.SingleInstance
-
 apps:
   daymark:
     command: usr/bin/dev-notes
@@ -47,7 +39,6 @@ apps:
     # "Start at login" (tauri-plugin-autostart) writes this file under the
     # snap's $HOME/.config/autostart; snapd launches the app from it.
     autostart: dev-notes.desktop
-    slots: [daymark-single-instance]
     plugs:
       - unity7 # tray icon (StatusNotifier)
 
