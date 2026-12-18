@@ -9,7 +9,7 @@
 //   node scripts/perf/run.mjs startup [--runs 5] [--env ...]
 //   node scripts/perf/run.mjs check <results.json>   (budgets only, no run)
 //
-// Common flags: --json <file> writes raw results; --check fails (exit 1) when a
+// Common flags: --verbose echoes the app's output; --json <file> writes raw results; --check fails (exit 1) when a
 // budget in scripts/perf/budgets.json is exceeded.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -46,6 +46,7 @@ function startProcess(command, commandArgs, env = {}, options = {}) {
   child.output = "";
   const append = (chunk) => {
     child.output += chunk.toString();
+    if (flag("verbose")) process.stderr.write(chunk);
   };
   child.stdout.on("data", append);
   child.stderr.on("data", append);
