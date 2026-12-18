@@ -1,0 +1,870 @@
+{
+  "event": "harness-result",
+  "environment": {
+    "userAgent": "Mozilla/5.0 (X11; Ubuntu; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/60.5 Safari/605.1.15",
+    "devicePixelRatio": 1,
+    "viewport": "377x800",
+    "entryTypes": [
+      "event",
+      "first-input",
+      "largest-contentful-paint",
+      "mark",
+      "measure",
+      "navigation",
+      "paint",
+      "resource"
+    ],
+    "reducedMotion": false,
+    "hasFocus": false
+  },
+  "seedMs": 41,
+  "results": [
+    {
+      "label": "S1 typing 10",
+      "wallMs": 7782,
+      "frames": {
+        "frames": 483,
+        "durationMs": 7758,
+        "p50Ms": 16,
+        "p95Ms": 17,
+        "p99Ms": 17,
+        "maxMs": 17,
+        "over16_7ms": 39,
+        "over33ms": 0,
+        "over50ms": 0,
+        "droppedFrames": 0,
+        "refreshMs": 16.67
+      },
+      "interactions": {
+        "type": {
+          "count": 200,
+          "p50Ms": 10,
+          "p95Ms": 16,
+          "maxMs": 17
+        },
+        "tab-accept": {
+          "count": 3,
+          "p50Ms": 17,
+          "p95Ms": 17,
+          "maxMs": 17
+        }
+      },
+      "ipc": {
+        "spell_check_words": 1,
+        "update_task": 1
+      },
+      "ipcTotal": 2,
+      "ipcMs": {
+        "spell_check_words": {
+          "count": 1,
+          "p50Ms": 1,
+          "p95Ms": 1,
+          "maxMs": 1
+        },
+        "update_task": {
+          "count": 1,
+          "p50Ms": 2,
+          "p95Ms": 2,
+          "maxMs": 2
+        }
+      },
+      "transactions": 216,
+      "decorationBuilds": {
+        "ghost-text": 124,
+        "spellcheck": 1
+      },
+      "commits": {},
+      "commitTotal": 0,
+      "longTasks": {
+        "count": 0,
+        "maxMs": 0,
+        "labels": []
+      },
+      "slowSpans": [],
+      "events": [],
+      "scenario": "S1 typing (10 tasks)",
+      "perCharacter": {
+        "ipc": 0.01,
+        "transactions": 1.08,
+        "reactCommits": 0,
+        "decorationBuilds": 0.625
+      },
+      "notes": [
+        "tab-accepts=3"
+      ]
+    },
+    {
+      "label": "S1 typing 200",
+      "wallMs": 7793,
+      "frames": {
+        "frames": 483,
+        "durationMs": 7769,
+        "p50Ms": 16,
+        "p95Ms": 17,
+        "p99Ms": 17,
+        "maxMs": 17,
+        "over16_7ms": 54,
+        "over33ms": 0,
+        "over50ms": 0,
+        "droppedFrames": 0,
+        "refreshMs": 16.67
+      },
+      "interactions": {
+        "type": {
+          "count": 200,
+          "p50Ms": 8,
+          "p95Ms": 16,
+          "maxMs": 18
+        },
+        "tab-accept": {
+          "count": 3,
+          "p50Ms": 17,
+          "p95Ms": 17,
+          "maxMs": 17
+        }
+      },
+      "ipc": {
+        "update_task": 1
+      },
+      "ipcTotal": 1,
+      "ipcMs": {
+        "update_task": {
+          "count": 1,
+          "p50Ms": 2,
+          "p95Ms": 2,
+          "maxMs": 2
+        }
+      },
+      "transactions": 216,
+      "decorationBuilds": {
+        "ghost-text": 143,
+        "spellcheck": 1
+      },
+      "commits": {},
+      "commitTotal": 0,
+      "longTasks": {
+        "count": 0,
+        "maxMs": 0,
+        "labels": []
+      },
+      "slowSpans": [],
+      "events": [],
+      "scenario": "S1 typing (200 tasks)",
+      "perCharacter": {
+        "ipc": 0.005,
+        "transactions": 1.08,
+        "reactCommits": 0,
+        "decorationBuilds": 0.72
+      },
+      "notes": [
+        "tab-accepts=3"
+      ]
+    },
+    {
+      "label": "S1 typing 1000",
+      "wallMs": 7782,
+      "frames": {
+        "frames": 483,
+        "durationMs": 7758,
+        "p50Ms": 16,
+        "p95Ms": 17,
+        "p99Ms": 17,
+        "maxMs": 17,
+        "over16_7ms": 42,
+        "over33ms": 0,
+        "over50ms": 0,
+        "droppedFrames": 0,
+        "refreshMs": 16.67
+      },
+      "interactions": {
+        "type": {
+          "count": 200,
+          "p50Ms": 10,
+          "p95Ms": 17,
+          "maxMs": 18
+        },
+        "tab-accept": {
+          "count": 3,
+          "p50Ms": 17,
+          "p95Ms": 17,
+          "maxMs": 17
+        }
+      },
+      "ipc": {
+        "update_task": 1
+      },
+      "ipcTotal": 1,
+      "ipcMs": {
+        "update_task": {
+          "count": 1,
+          "p50Ms": 1,
+          "p95Ms": 1,
+          "maxMs": 1
+        }
+      },
+      "transactions": 216,
+      "decorationBuilds": {
+        "ghost-text": 143,
+        "spellcheck": 1
+      },
+      "commits": {},
+      "commitTotal": 0,
+      "longTasks": {
+        "count": 0,
+        "maxMs": 0,
+        "labels": []
+      },
+      "slowSpans": [],
+      "events": [],
+      "scenario": "S1 typing (1000 tasks)",
+      "perCharacter": {
+        "ipc": 0.005,
+        "transactions": 1.08,
+        "reactCommits": 0,
+        "decorationBuilds": 0.72
+      },
+      "notes": [
+        "tab-accepts=3"
+      ]
+    },
+    {
+      "label": "S2 checkbox",
+      "wallMs": 5053,
+      "frames": {
+        "frames": 314,
+        "durationMs": 5042,
+        "p50Ms": 16,
+        "p95Ms": 17,
+        "p99Ms": 17,
+        "maxMs": 19,
+        "over16_7ms": 27,
+        "over33ms": 0,
+        "over50ms": 0,
+        "droppedFrames": 0,
+        "refreshMs": 16.67
+      },
+      "interactions": {
+        "checkbox": {
+          "count": 10,
+          "p50Ms": 15,
+          "p95Ms": 17,
+          "maxMs": 17
+        }
+      },
+      "ipc": {
+        "update_task": 10
+      },
+      "ipcTotal": 10,
+      "ipcMs": {
+        "update_task": {
+          "count": 10,
+          "p50Ms": 6,
+          "p95Ms": 8,
+          "maxMs": 8
+        }
+      },
+      "transactions": 0,
+      "decorationBuilds": {},
+      "commits": {},
+      "commitTotal": 0,
+      "longTasks": {
+        "count": 0,
+        "maxMs": 0,
+        "labels": []
+      },
+      "slowSpans": [],
+      "events": [],
+      "scenario": "S2 checkbox toggle (200 tasks)"
+    },
+    {
+      "label": "S3 priority",
+      "wallMs": 2786,
+      "frames": {
+        "frames": 112,
+        "durationMs": 1799,
+        "p50Ms": 16,
+        "p95Ms": 17,
+        "p99Ms": 17,
+        "maxMs": 17,
+        "over16_7ms": 9,
+        "over33ms": 0,
+        "over50ms": 0,
+        "droppedFrames": 0,
+        "refreshMs": 16.67
+      },
+      "interactions": {
+        "priority": {
+          "count": 4,
+          "p50Ms": 12,
+          "p95Ms": 15,
+          "maxMs": 15
+        }
+      },
+      "ipc": {
+        "update_task": 4
+      },
+      "ipcTotal": 4,
+      "ipcMs": {
+        "update_task": {
+          "count": 4,
+          "p50Ms": 4,
+          "p95Ms": 10,
+          "maxMs": 10
+        }
+      },
+      "transactions": 0,
+      "decorationBuilds": {},
+      "commits": {},
+      "commitTotal": 0,
+      "longTasks": {
+        "count": 0,
+        "maxMs": 0,
+        "labels": []
+      },
+      "slowSpans": [],
+      "events": [],
+      "scenario": "S3 priority change (200 tasks)"
+    },
+    {
+      "label": "S4 profiles",
+      "wallMs": 4439,
+      "frames": {
+        "frames": 276,
+        "durationMs": 4433,
+        "p50Ms": 16,
+        "p95Ms": 17,
+        "p99Ms": 17,
+        "maxMs": 19,
+        "over16_7ms": 24,
+        "over33ms": 0,
+        "over50ms": 0,
+        "droppedFrames": 0,
+        "refreshMs": 16.67
+      },
+      "interactions": {
+        "profile-switch": {
+          "count": 6,
+          "p50Ms": 8,
+          "p95Ms": 9,
+          "maxMs": 9
+        },
+        "all-view-open": {
+          "count": 1,
+          "p50Ms": 8,
+          "p95Ms": 8,
+          "maxMs": 8
+        },
+        "filter-change": {
+          "count": 6,
+          "p50Ms": 17,
+          "p95Ms": 19,
+          "maxMs": 19
+        }
+      },
+      "ipc": {
+        "list_notes": 6,
+        "list_tasks": 6,
+        "list_all_view_notes": 7,
+        "list_all_view_tasks": 7,
+        "save_all_view_filters": 6
+      },
+      "ipcTotal": 32,
+      "ipcMs": {
+        "list_notes": {
+          "count": 6,
+          "p50Ms": 1,
+          "p95Ms": 3,
+          "maxMs": 3
+        },
+        "list_tasks": {
+          "count": 6,
+          "p50Ms": 1,
+          "p95Ms": 1,
+          "maxMs": 1
+        },
+        "list_all_view_notes": {
+          "count": 7,
+          "p50Ms": 2,
+          "p95Ms": 3,
+          "maxMs": 3
+        },
+        "list_all_view_tasks": {
+          "count": 7,
+          "p50Ms": 1,
+          "p95Ms": 3,
+          "maxMs": 3
+        },
+        "save_all_view_filters": {
+          "count": 6,
+          "p50Ms": 0,
+          "p95Ms": 1,
+          "maxMs": 1
+        }
+      },
+      "transactions": 0,
+      "decorationBuilds": {},
+      "commits": {},
+      "commitTotal": 0,
+      "longTasks": {
+        "count": 0,
+        "maxMs": 0,
+        "labels": []
+      },
+      "slowSpans": [],
+      "events": [],
+      "scenario": "S4 profile switch + All view"
+    },
+    {
+      "label": "S5 search",
+      "wallMs": 4981,
+      "frames": {
+        "frames": 309,
+        "durationMs": 4964,
+        "p50Ms": 16,
+        "p95Ms": 17,
+        "p99Ms": 17,
+        "maxMs": 17,
+        "over16_7ms": 25,
+        "over33ms": 0,
+        "over50ms": 0,
+        "droppedFrames": 0,
+        "refreshMs": 16.67
+      },
+      "interactions": {
+        "ctrl-k-open": {
+          "count": 3,
+          "p50Ms": 7,
+          "p95Ms": 8,
+          "maxMs": 8
+        },
+        "search-results": {
+          "count": 3,
+          "p50Ms": 75,
+          "p95Ms": 88,
+          "maxMs": 88
+        },
+        "overlay-close": {
+          "count": 3,
+          "p50Ms": 8,
+          "p95Ms": 9,
+          "maxMs": 9
+        }
+      },
+      "ipc": {
+        "search_tasks": 45
+      },
+      "ipcTotal": 45,
+      "ipcMs": {
+        "search_tasks": {
+          "count": 45,
+          "p50Ms": 7,
+          "p95Ms": 14,
+          "maxMs": 16
+        }
+      },
+      "transactions": 0,
+      "decorationBuilds": {},
+      "commits": {},
+      "commitTotal": 0,
+      "longTasks": {
+        "count": 0,
+        "maxMs": 0,
+        "labels": []
+      },
+      "slowSpans": [],
+      "events": [],
+      "scenario": "S5 Ctrl+K search (10k corpus)",
+      "notes": [
+        "round 0: results 72 ms after last keystroke",
+        "round 1: results 72 ms after last keystroke",
+        "round 2: results 72 ms after last keystroke"
+      ]
+    },
+    {
+      "label": "S6 settings",
+      "wallMs": 7573,
+      "frames": {
+        "frames": 470,
+        "durationMs": 7549,
+        "p50Ms": 16,
+        "p95Ms": 17,
+        "p99Ms": 17,
+        "maxMs": 17,
+        "over16_7ms": 41,
+        "over33ms": 0,
+        "over50ms": 0,
+        "droppedFrames": 0,
+        "refreshMs": 16.67
+      },
+      "interactions": {
+        "settings-change": {
+          "count": 20,
+          "p50Ms": 6,
+          "p95Ms": 16,
+          "maxMs": 17
+        },
+        "settings-close": {
+          "count": 2,
+          "p50Ms": 2,
+          "p95Ms": 3,
+          "maxMs": 3
+        },
+        "settings-open": {
+          "count": 1,
+          "p50Ms": 5,
+          "p95Ms": 5,
+          "maxMs": 5
+        }
+      },
+      "ipc": {
+        "save_suggestion_settings": 8,
+        "save_spell_settings": 4,
+        "set_layout_mode": 4,
+        "set_window_level": 4
+      },
+      "ipcTotal": 20,
+      "ipcMs": {
+        "save_suggestion_settings": {
+          "count": 8,
+          "p50Ms": 1,
+          "p95Ms": 1,
+          "maxMs": 1
+        },
+        "save_spell_settings": {
+          "count": 4,
+          "p50Ms": 1,
+          "p95Ms": 1,
+          "maxMs": 1
+        },
+        "set_layout_mode": {
+          "count": 4,
+          "p50Ms": 1,
+          "p95Ms": 2,
+          "maxMs": 2
+        },
+        "set_window_level": {
+          "count": 4,
+          "p50Ms": 1,
+          "p95Ms": 1,
+          "maxMs": 1
+        }
+      },
+      "transactions": 0,
+      "decorationBuilds": {},
+      "commits": {},
+      "commitTotal": 0,
+      "longTasks": {
+        "count": 0,
+        "maxMs": 0,
+        "labels": []
+      },
+      "slowSpans": [],
+      "events": [],
+      "scenario": "S6 settings open/change/close",
+      "notes": [
+        "first open: commit 1.0 ms, frame wait 25.0, style+layout 0.0, paint+rest 1.0, total 27.0",
+        "worst frame per control: Ghost-text suggestionsOfflin=17ms; SpellcheckLocal en_US Hunspe=17ms; select: layoutfull heightfloat=17ms; select: window levelalways on =17ms; select: minimum suggestion pre=17ms"
+      ]
+    },
+    {
+      "label": "S7 slide out",
+      "wallMs": 700,
+      "frames": {
+        "frames": 17,
+        "durationMs": 273,
+        "p50Ms": 16,
+        "p95Ms": 17,
+        "p99Ms": 17,
+        "maxMs": 17,
+        "over16_7ms": 1,
+        "over33ms": 0,
+        "over50ms": 0,
+        "droppedFrames": 0,
+        "refreshMs": 16.67
+      },
+      "interactions": {},
+      "ipc": {
+        "hide_panel": 1
+      },
+      "ipcTotal": 1,
+      "ipcMs": {
+        "hide_panel": {
+          "count": 1,
+          "p50Ms": 1,
+          "p95Ms": 1,
+          "maxMs": 1
+        }
+      },
+      "transactions": 0,
+      "decorationBuilds": {},
+      "commits": {},
+      "commitTotal": 0,
+      "longTasks": {
+        "count": 0,
+        "maxMs": 0,
+        "labels": []
+      },
+      "slowSpans": [],
+      "events": [],
+      "scenario": "S7 hide (slide out)"
+    },
+    {
+      "label": "S7 slide in",
+      "wallMs": 603,
+      "frames": {
+        "frames": 37,
+        "durationMs": 590,
+        "p50Ms": 16,
+        "p95Ms": 17,
+        "p99Ms": 19,
+        "maxMs": 19,
+        "over16_7ms": 4,
+        "over33ms": 0,
+        "over50ms": 0,
+        "droppedFrames": 0,
+        "refreshMs": 16.67
+      },
+      "interactions": {},
+      "ipc": {
+        "dev_perf_click_handle": 1,
+        "finish_hide_panel": 1
+      },
+      "ipcTotal": 2,
+      "ipcMs": {
+        "dev_perf_click_handle": {
+          "count": 1,
+          "p50Ms": 0,
+          "p95Ms": 0,
+          "maxMs": 0
+        },
+        "finish_hide_panel": {
+          "count": 1,
+          "p50Ms": 3,
+          "p95Ms": 3,
+          "maxMs": 3
+        }
+      },
+      "transactions": 0,
+      "decorationBuilds": {},
+      "commits": {},
+      "commitTotal": 0,
+      "longTasks": {
+        "count": 0,
+        "maxMs": 0,
+        "labels": []
+      },
+      "slowSpans": [],
+      "events": [],
+      "scenario": "S7 show via handle (slide in)",
+      "notes": [
+        "motion starts 36 ms after click",
+        "motion only: 17 frames, p95 19 ms, max 19 ms, dropped 0"
+      ]
+    },
+    {
+      "label": "S8 resize",
+      "wallMs": 4009,
+      "frames": {
+        "frames": 319,
+        "durationMs": 3991,
+        "p50Ms": 13,
+        "p95Ms": 17,
+        "p99Ms": 18,
+        "maxMs": 25,
+        "over16_7ms": 20,
+        "over33ms": 0,
+        "over50ms": 0,
+        "droppedFrames": 1,
+        "refreshMs": 13.33
+      },
+      "interactions": {},
+      "ipc": {
+        "dev_perf_resize": 257
+      },
+      "ipcTotal": 257,
+      "ipcMs": {
+        "dev_perf_resize": {
+          "count": 257,
+          "p50Ms": 2,
+          "p95Ms": 3,
+          "maxMs": 3
+        }
+      },
+      "transactions": 0,
+      "decorationBuilds": {},
+      "commits": {},
+      "commitTotal": 0,
+      "longTasks": {
+        "count": 0,
+        "maxMs": 0,
+        "labels": []
+      },
+      "slowSpans": [],
+      "events": [],
+      "scenario": "S8 resize (GTK set_size per frame)"
+    },
+    {
+      "label": "S9 scroll",
+      "wallMs": 3780,
+      "frames": {
+        "frames": 235,
+        "durationMs": 3775,
+        "p50Ms": 16,
+        "p95Ms": 17,
+        "p99Ms": 17,
+        "maxMs": 17,
+        "over16_7ms": 18,
+        "over33ms": 0,
+        "over50ms": 0,
+        "droppedFrames": 0,
+        "refreshMs": 16.67
+      },
+      "interactions": {},
+      "ipc": {},
+      "ipcTotal": 0,
+      "ipcMs": {},
+      "transactions": 0,
+      "decorationBuilds": {},
+      "commits": {},
+      "commitTotal": 0,
+      "longTasks": {
+        "count": 0,
+        "maxMs": 0,
+        "labels": []
+      },
+      "slowSpans": [],
+      "events": [],
+      "scenario": "S9 scroll (1000 tasks)"
+    },
+    {
+      "label": "S11 enter",
+      "wallMs": 1627,
+      "frames": {
+        "frames": 100,
+        "durationMs": 1603,
+        "p50Ms": 16,
+        "p95Ms": 17,
+        "p99Ms": 20,
+        "maxMs": 21,
+        "over16_7ms": 9,
+        "over33ms": 0,
+        "over50ms": 0,
+        "droppedFrames": 0,
+        "refreshMs": 16.67
+      },
+      "interactions": {
+        "enter-new-task": {
+          "count": 5,
+          "p50Ms": 22,
+          "p95Ms": 36,
+          "maxMs": 36
+        }
+      },
+      "ipc": {
+        "insert_task": 5
+      },
+      "ipcTotal": 5,
+      "ipcMs": {
+        "insert_task": {
+          "count": 5,
+          "p50Ms": 1,
+          "p95Ms": 2,
+          "maxMs": 2
+        }
+      },
+      "transactions": 20,
+      "decorationBuilds": {},
+      "commits": {},
+      "commitTotal": 0,
+      "longTasks": {
+        "count": 0,
+        "maxMs": 0,
+        "labels": []
+      },
+      "slowSpans": [],
+      "events": [],
+      "scenario": "S11 Enter inserts task (1000 tasks)"
+    },
+    {
+      "label": "E1 editor costs",
+      "wallMs": 661,
+      "frames": {
+        "frames": 39,
+        "durationMs": 613,
+        "p50Ms": 16,
+        "p95Ms": 17,
+        "p99Ms": 17,
+        "maxMs": 17,
+        "over16_7ms": 2,
+        "over33ms": 0,
+        "over50ms": 0,
+        "droppedFrames": 0,
+        "refreshMs": 16.67
+      },
+      "interactions": {},
+      "ipc": {},
+      "ipcTotal": 0,
+      "ipcMs": {},
+      "transactions": 0,
+      "decorationBuilds": {},
+      "commits": {},
+      "commitTotal": 0,
+      "longTasks": {
+        "count": 0,
+        "maxMs": 0,
+        "labels": []
+      },
+      "slowSpans": [],
+      "events": [],
+      "scenario": "E1 editor create vs state swap",
+      "notes": [
+        "create+layout avg 4.15 ms (max 46.0)",
+        "destroy avg 0.05 ms",
+        "state swap+layout avg 0.40 ms (max 1.0)"
+      ]
+    }
+  ],
+  "errors": [],
+  "runtime": "tauri-release",
+  "startup": {
+    "event": "startup",
+    "timeOriginEpochMs": 1797569667995,
+    "domContentLoadedMs": 28,
+    "contentInDomMs": 120,
+    "firstPaintMs": 631,
+    "interactiveMs": 694,
+    "firstPaintEpochMs": 1797569668626,
+    "interactiveEpochMs": 1797569668689,
+    "jsHeapMb": null
+  },
+  "memory": [
+    {
+      "pid": 335534,
+      "name": "dev-notes",
+      "cpuSeconds": 2.4,
+      "rssMb": 291.4,
+      "pssMb": 144.3
+    },
+    {
+      "pid": 335548,
+      "name": "WebKitNetworkPr",
+      "cpuSeconds": 3.46,
+      "rssMb": 53.7,
+      "pssMb": 16.3
+    },
+    {
+      "pid": 335564,
+      "name": "WebKitWebProces",
+      "cpuSeconds": 12.41,
+      "rssMb": 358.9,
+      "pssMb": 213.2
+    },
+    {
+      "pid": 335570,
+      "name": "WebKitWebProces",
+      "cpuSeconds": 0.23,
+      "rssMb": 217.3,
+      "pssMb": 76.9
+    }
+  ]
+}

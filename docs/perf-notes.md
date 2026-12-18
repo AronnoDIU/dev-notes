@@ -195,6 +195,35 @@ S7 slide-in shows one 25–50 ms frame in most runs. Bisect: today's HEAD, HEAD 
 
 ---
 
+## Stage 3: rendering engine and decision gate
+
+### Verdict
+
+**The budgets are met in the release build on WebKitGTK, so the Electron spike was skipped (as the brief specifies).** With defaults, every S1–S11 scenario has frame p95 ≤ 17 ms, no long tasks, and key-to-paint p95 ≤ 26 ms (`docs/perf-results/stage3/tauri-release-defaults.json`). Where WebKitGTK/XWayland is the ceiling, it is in three specific places, each measured:
+
+| Engine/WM ceiling                                    | Evidence                                                                                                                      | What we did                                                                                   |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| rAF/compositing paced at 60 Hz on a 74.84 Hz display | Tauri frame p50 16 ms in every scenario; Chrome on the same display 13.3 ms. Against 60 Hz, WebKit drops essentially nothing. | Nothing app-side can change it. Accepted: one 60 Hz frame of latency at worst.                |
+| First frame of a newly shown overlay                 | First settings open: commit 2 ms, layout 1 ms, then **97 ms idle wait** for the frame; second open 4 ms; Chrome 6–8 ms.       | Idle pre-warm (Stage 2): 25 ms.                                                               |
+| First frame after re-mapping the X11 panel           | 25–50 ms frame right after `show()`, on every build including a rebuild of the Stage 1 commit.                                | Slide-in starts two frames after the show: motion frames max 17–23 ms, 0 dropped over 6 runs. |
+
+### Mitigations measured
+
+| Mitigation                                                       | Result                                                                                                                                                                                                                                                                                                                                                 | Decision                                                                                                |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| Opaque vs transparent panel                                      | The panel is already opaque (`tauri.conf.json` `transparent: false`); only the 24×64 handle is transparent.                                                                                                                                                                                                                                            | Nothing to change.                                                                                      |
+| `WEBKIT_DISABLE_DMABUF_RENDERER=1` (full harness, release)       | Web process PSS **213 → 142 MB**, handle **77 → 54 MB**; web process CPU over the whole harness **12.4 → 9.9 s**; worst frame 25 → 23 ms. But rAF is no longer vsync-locked (S1/S8/S9 p50 3–9 ms), so the dropped-frame counter and the paint proxy stop being meaningful, and on-screen smoothness (tearing, pacing) cannot be proven by the harness. | **Not adopted without a visual check by the owner.** One line in `main.rs` if approved; see Next steps. |
+| `WEBKIT_DISABLE_COMPOSITING_MODE=1`                              | Same rAF pattern as above; PSS 158 + 59 MB (Stage 0). Disables accelerated compositing, which the transform-only animations rely on.                                                                                                                                                                                                                   | Not adopted.                                                                                            |
+| Startup with DMA-BUF disabled                                    | Interactive 949–991 ms vs 1061–1066 ms, but both timestamps come from rAF, which fires early when unsynchronized: not a trustworthy gain.                                                                                                                                                                                                              | Not counted.                                                                                            |
+| 200% scale (`GDK_SCALE=2`, app only; the desktop stayed at 100%) | All scenarios within budget except S6: **changing window level** (always-on-top ↔ desktop widget) produces one 77–80 ms frame (20–26 dropped at 60 Hz); every other setting stays at 17 ms. The command makes exactly the two `set_always_on_*` calls a switch needs. At 100% the same change has no long frame.                                       | Accepted: a window-manager restack of a 2× XWayland window, only on that setting change. Documented.    |
+| Fractional scaling blur                                          | Mutter runs with `xwayland-native-scaling`, so XWayland clients render at native resolution; no `GDK_SCALE`/`GDK_DPI_SCALE` override is needed. 125/150% desktop scales were not tested (changing the user's desktop scale is outside this task).                                                                                                      | No override added.                                                                                      |
+
+### Remaining budget miss: cold start
+
+Warm start to interactive is **1.06 s** (budget 1.0 s; 4 runs, `npm run perf:startup`). About 410 ms passes before the webview's JS starts (GTK init, spawning the WebKit web and network processes), React content is in the DOM ~120 ms after that, and the first composited frame arrives ~500 ms later. The JS work in that window is small (the app's own boot is under 120 ms). The remainder is engine and GPU initialization, so this is engine-bound with the default renderer.
+
+---
+
 ## Archive: 2026-12-12 investigation (500-task fixture)
 
 Measurement notes from the 500-task investigation (captured 2026-12-12; summarized 2026-12-14). These are engineering measurements, not a guarantee of interactive performance on every machine.
