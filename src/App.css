@@ -12,8 +12,7 @@
   overflow: hidden;
   contain: layout paint;
   /* The daymark: the profile's accent as a rule on the docked edge, readable
-     in peripheral vision. A border (not a positioned layer) so overlays and
-     animated rows never force it onto its own compositing layer. */
+     in peripheral vision. Overlays sit inside the border, so it stays visible. */
   border-left: var(--daymark) solid var(--accent);
   background: var(--canvas);
   transition: transform var(--duration-panel) var(--ease-enter);

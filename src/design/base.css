@@ -40,6 +40,12 @@ select {
 button {
   cursor: pointer;
 }
+button:disabled,
+input:disabled,
+select:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
 :focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
