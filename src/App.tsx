@@ -42,6 +42,7 @@ import {
   rebuildSuggestionIndex,
   saveAllViewFilters,
   saveSpellSettings,
+  panelReady,
   saveSuggestionSettings,
   updateNote,
   updateTask,
@@ -98,6 +99,15 @@ function WorkspaceApp() {
   } = useWorkspace();
   const panelWindow = useMemo(() => getCurrentWindow(), []);
   const taskEditorStore = useMemo(() => new TaskEditorStore(), []);
+  // The backend keeps the panel unmapped until the first render with data has
+  // committed, so it appears painted (no empty-window flash).
+  const reportedReady = useRef(false);
+  useEffect(() => {
+    if (loading || reportedReady.current) return;
+    reportedReady.current = true;
+    void panelReady().catch(() => undefined);
+  }, [loading]);
+
   const [windowState, setWindowState] = useState<WindowState | null>(null);
   const [monitors, setMonitors] = useState<MonitorInfo[]>([]);
   const [showNotesList, setShowNotesList] = useState(true);
@@ -124,6 +134,7 @@ function WorkspaceApp() {
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
   const [pendingSearchHit, setPendingSearchHit] = useState<SearchHit | null>(null);
   const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(null);
+
   const filtersLoaded = useRef(false);
   const createNoteAction = useRef<() => void>(() => undefined);
   const dragSession = useRef<{

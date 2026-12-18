@@ -22,6 +22,13 @@ pub async fn hide_panel(app: AppHandle) -> Result<(), String> {
     state::hide_panel(&app)
 }
 
+/// Sent once by the frontend after its first render with data, so the panel
+/// is mapped already painted.
+#[tauri::command]
+pub fn panel_ready(app: AppHandle) {
+    state::show_panel_first_time(&app);
+}
+
 #[tauri::command]
 pub async fn show_panel(app: AppHandle) -> Result<(), String> {
     state::show_panel(&app)

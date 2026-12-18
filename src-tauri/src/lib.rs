@@ -143,6 +143,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             window::get_monitors,
             window::hide_panel,
             window::show_panel,
+            window::panel_ready,
             window::toggle_panel,
             window::finish_hide_panel,
             window::set_layout_mode,

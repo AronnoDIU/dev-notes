@@ -171,6 +171,35 @@ fn geometry_for_state(
     Ok((areas, area))
 }
 
+static FIRST_SHOW_DONE: AtomicBool = AtomicBool::new(false);
+/// If the frontend never reports ready, show the panel anyway after this long.
+const FIRST_SHOW_FALLBACK: Duration = Duration::from_millis(1500);
+
+/// Maps the panel for the first time: on `panel_ready` from the frontend, or
+/// after FIRST_SHOW_FALLBACK. Later calls do nothing.
+pub fn show_panel_first_time(app: &AppHandle) {
+    if FIRST_SHOW_DONE.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    if let Some(panel_window) = app.get_webview_window("main")
+        && panel_window.show().is_ok()
+    {
+        log_panel_shown();
+    }
+}
+
+/// Perf builds: when the panel first became visible, compared by scripts/perf
+/// with the webview's first painted frame ("visible but unpainted" time).
+fn log_panel_shown() {
+    if cfg!(debug_assertions) || std::env::var("VITE_DEV_PERF").as_deref() == Ok("1") {
+        let epoch_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_millis())
+            .unwrap_or_default();
+        eprintln!("[DEV_PERF] panel_shown_epoch_ms={epoch_ms}");
+    }
+}
+
 pub fn initialize(app: &AppHandle, database: &Database) -> Result<(), String> {
     let mut state = persisted_state(database).map_err(|error| error.to_string())?;
     let force_visible =
@@ -199,10 +228,23 @@ pub fn initialize(app: &AppHandle, database: &Database) -> Result<(), String> {
     }
     handle::build(&app_handle, &handle_state, &area).map_err(|error| error.to_string())?;
 
+    // Paint the window in the theme's canvas color from the start, and keep it
+    // unmapped until the page has rendered (panel_ready), so it never appears
+    // as an empty white or black rectangle.
+    let canvas = match panel_window.theme() {
+        Ok(tauri::Theme::Dark) => tauri::window::Color(0x16, 0x18, 0x1b, 0xff), // --canvas, dark
+        _ => tauri::window::Color(0xf4, 0xf5, 0xf6, 0xff),                    // --canvas, light
+    };
+    let _ = panel_window.set_background_color(Some(canvas));
     if state.hidden && !force_visible {
         panel_window.hide().map_err(|error| error.to_string())?;
+        FIRST_SHOW_DONE.store(true, Ordering::SeqCst);
     } else {
-        panel_window.show().map_err(|error| error.to_string())?;
+        let fallback_app = app_handle.clone();
+        let _ = thread::spawn(move || {
+            thread::sleep(FIRST_SHOW_FALLBACK);
+            show_panel_first_time(&fallback_app);
+        });
     }
     if force_visible {
         panel_window
@@ -216,6 +258,7 @@ pub fn initialize(app: &AppHandle, database: &Database) -> Result<(), String> {
         );
         let panel_window = panel_window.clone();
         let _ = thread::spawn(move || {
+            thread::sleep(FIRST_SHOW_FALLBACK);
             for _ in 0..10 {
                 thread::sleep(Duration::from_millis(300));
                 if !panel_window.is_visible().unwrap_or(false) {

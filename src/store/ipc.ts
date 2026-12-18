@@ -13,6 +13,8 @@ import type {
 } from "./types";
 
 export const listProfiles = () => invoke<Profile[]>("list_profiles");
+/** Tells the backend the first frame is rendered, so it can show the panel. */
+export const panelReady = () => invoke<void>("panel_ready");
 
 export const createProfile = (input: Pick<Profile, "name" | "icon" | "color" | "position">) =>
   invoke<Profile>("create_profile", input);
