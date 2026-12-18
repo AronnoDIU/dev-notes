@@ -176,9 +176,9 @@ Captures now also record the round-trip time of every IPC command (p50/p95/max),
 
 Full results: `docs/perf-results/stage2/tauri-release.json` and `chrome-headed.json`. Every S1–S11 budget is met in the release build except one frame in S7 slide-in (below).
 
-### Finding: the first overlay frame waits on WebKitGTK, not on us
+### Finding: the first overlay frame waits ~100 ms (corrected in Stage 3)
 
-Phase probe for the first settings open (release): React commit 2 ms, style+layout 1 ms, paint < 1 ms, but **97 ms between the commit and the next animation frame**, with the main thread idle. Making the settings screen non-scrolling or the form controls `appearance: none` changed nothing (95–105 ms). Second and later opens take 4 ms. This is first-use work inside the engine (new layer/backing store setup), which is why rendering the overlays once, invisibly and `inert`, 400 ms after startup removes it from the first real open.
+Phase probe for the first settings open (release): React commit 2 ms, forced style+layout 1 ms, paint < 1 ms, but **97 ms between the commit and the next animation frame**. Second and later opens take 4 ms. Stage 2 attributed this to first-use GPU work and hid it with an idle pre-warm render (11 / 25 ms first opens). **Stage 3 found the real cause: font lookup** (see "Startup: the first layout was fontconfig"). After switching to generic font families, first opens without any pre-warm take 18–19 ms (Ctrl+K) and 35–38 ms (settings), so the pre-warm was removed (`perf: remove the overlay pre-warm…`).
 
 ### Finding: S7 slide-in drops one frame on every build today
 
@@ -187,7 +187,7 @@ S7 slide-in shows one 25–50 ms frame in most runs. Bisect: today's HEAD, HEAD 
 ### Not changed, with reasons
 
 - **One shared TipTap editor across rows** (planned Stage 2.1): the microbenchmark (`E1`) shows construction at 3.9 ms average in WebKitGTK versus 0.45 ms for a state swap, but S11 already meets budget at 25 ms p95; the rewrite's risk (focus, history, StrictMode remounts) is not justified by ~3 ms.
-- **Code-splitting the overlays**: settings, search and shortcut help total ~16 KB source (~3 KB gz, ~1.5% of the bundle). A lazy boundary would reintroduce the first-open delay the pre-warm removes. React DOM (204 KB minified) and ProseMirror/TipTap (~290 KB) are the bundle; neither is replaceable without a rewrite.
+- **Code-splitting the overlays**: settings, search and shortcut help total ~16 KB source (~3 KB gz, ~1.5% of the bundle). A lazy boundary would add a network/parse step to the first open for a negligible bundle saving. React DOM (204 KB minified) and ProseMirror/TipTap (~290 KB) are the bundle; neither is replaceable without a rewrite.
 - **Remaining React commits while typing**: 4–5 saves per 200-character burst, each committing the editor once (logged twice because the `app-shell` profiler wraps `editor`). They fire when typing pauses, never per keystroke.
 - **Scroll commits**: the virtualized list re-renders its window on every scroll frame (306 Profiler commits in S9). Frames stay within budget (Tauri p95 17 ms, max 25 ms), so this is left for later.
 - **React commit counts in release builds are always 0**: production React does not run `Profiler` callbacks; commit counts come from Chrome/dev runs.
@@ -218,9 +218,17 @@ S7 slide-in shows one 25–50 ms frame in most runs. Bisect: today's HEAD, HEAD 
 | 200% scale (`GDK_SCALE=2`, app only; the desktop stayed at 100%) | All scenarios within budget except S6: **changing window level** (always-on-top ↔ desktop widget) produces one 77–80 ms frame (20–26 dropped at 60 Hz); every other setting stays at 17 ms. The command makes exactly the two `set_always_on_*` calls a switch needs. At 100% the same change has no long frame.                                       | Accepted: a window-manager restack of a 2× XWayland window, only on that setting change. Documented.    |
 | Fractional scaling blur                                          | Mutter runs with `xwayland-native-scaling`, so XWayland clients render at native resolution; no `GDK_SCALE`/`GDK_DPI_SCALE` override is needed. 125/150% desktop scales were not tested (changing the user's desktop scale is outside this task).                                                                                                      | No override added.                                                                                      |
 
-### Remaining budget miss: cold start
+### Startup: the first layout was fontconfig
 
-Warm start to interactive is **1.06 s** (budget 1.0 s; 4 runs, `npm run perf:startup`). About 410 ms passes before the webview's JS starts (GTK init, spawning the WebKit web and network processes), React content is in the DOM ~120 ms after that, and the first composited frame arrives ~500 ms later. The JS work in that window is small (the app's own boot is under 120 ms). The remainder is engine and GPU initialization, so this is engine-bound with the default renderer.
+Warm start to interactive was **1.06–1.13 s** (budget 1.0 s). A main-thread probe (a chain of 0 ms timers) showed the ~500 ms before the first frame was **one blocking task**, not idle GPU setup, and timing a forced layout right after React's first commit put **509 ms in the first style+layout**. Every font stack listed families that are not installed (Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, Segoe UI, Georgia, Times New Roman, SFMono-Regular, Menlo); each costs a fontconfig search over this machine's 2,109 fonts.
+
+| Font stacks (release, 3 runs)                             | First layout | Warm start → interactive |
+| --------------------------------------------------------- | ------------ | ------------------------ |
+| Original named stacks                                     | 508–510 ms   | 1051–1130 ms             |
+| Generic only (`sans-serif`, `serif`, `monospace`)         | 85–99 ms     | 588–606 ms               |
+| **Adopted:** `system-ui, sans-serif` + generic serif/mono | 160–163 ms   | **650–692 ms**           |
+
+`system-ui` costs ~70 ms but keeps the UI in the GNOME UI font (Ubuntu), which is what the old stack resolved to; screenshots before/after show identical text. **Cold start now meets the 1.0 s budget.** The rest (~410 ms before the webview's JS runs) is GTK init and spawning the WebKit processes.
 
 ---
 
