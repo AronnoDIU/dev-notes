@@ -47,6 +47,7 @@ import {
   updateNote,
   updateTask,
 } from "./store/ipc";
+import { KeyedDebounce } from "./store/keyedDebounce";
 import { filterAndSortAllViewTasks } from "./store/allViewFilters";
 import { sortTasks } from "./store/ordering";
 import { isTypingTarget, shortcutAction } from "./shortcuts/registry";
@@ -190,7 +191,6 @@ function WorkspaceApp() {
     setTasks(next);
   }, []);
   const [focusTaskId, setFocusTaskId] = useState<string | null>(null);
-  const pendingSaves = useRef(new Map<string, { timer: number; task: Task }>());
   const filtersInitialized = useRef(false);
   const persistedTaskText = useRef(new Map<string, string>());
   const persistedNoteTitle = useRef(new Map<string, string>());
@@ -501,29 +501,24 @@ function WorkspaceApp() {
     [profileByNoteId],
   );
 
+  // Task saves trail edits by 400 ms; persistTaskRef keeps the debouncer stable.
+  const persistTaskRef = useRef(persistTask);
+  persistTaskRef.current = persistTask;
+  const pendingSaves = useMemo(
+    () => new KeyedDebounce<Task>(400, (task) => void persistTaskRef.current(task)),
+    [],
+  );
   const scheduleTaskSave = useCallback(
-    (task: Task) => {
-      const pending = pendingSaves.current.get(task.id);
-      if (pending) window.clearTimeout(pending.timer);
-      const timer = window.setTimeout(() => {
-        pendingSaves.current.delete(task.id);
-        void persistTask(task);
-      }, 400);
-      pendingSaves.current.set(task.id, { timer, task });
-    },
-    [persistTask],
+    (task: Task) => pendingSaves.schedule(task.id, task),
+    [pendingSaves],
   );
 
   /** Persists every debounced save now (panel hide, page hide, window close). */
   const flushPendingSaves = useCallback(() => {
     // Blurring the active editor flushes its own 350 ms text debounce first.
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-    for (const [taskId, pending] of pendingSaves.current) {
-      window.clearTimeout(pending.timer);
-      pendingSaves.current.delete(taskId);
-      void persistTask(pending.task);
-    }
-  }, [persistTask]);
+    pendingSaves.flush();
+  }, [pendingSaves]);
 
   useEffect(() => {
     const onHidden = () => {
@@ -554,11 +549,7 @@ function WorkspaceApp() {
       if (Object.keys(patch).length === 1 && "text" in patch) tasksRef.current = nextTasks;
       else updateTasks(nextTasks);
       adjustHighCount(current, updated);
-      const pending = pendingSaves.current.get(taskId);
-      if (pending) {
-        window.clearTimeout(pending.timer);
-        pendingSaves.current.delete(taskId);
-      }
+      pendingSaves.cancel(taskId);
       if (!persistNow) {
         scheduleTaskSave(updated);
         return;
@@ -692,9 +683,7 @@ function WorkspaceApp() {
 
   const handleDeleteTask = useCallback(
     async (taskId: string) => {
-      const pending = pendingSaves.current.get(taskId);
-      if (pending) window.clearTimeout(pending.timer);
-      pendingSaves.current.delete(taskId);
+      pendingSaves.cancel(taskId);
       const deletedTask = tasksRef.current.find((task) => task.id === taskId);
       const previousText =
         persistedTaskText.current.get(taskId) ??
