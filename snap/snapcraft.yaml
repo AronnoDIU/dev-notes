@@ -62,6 +62,10 @@ parts:
       - pkg-config
     override-build: |
       set -eu
+      # The gnome extension points LD_LIBRARY_PATH at the SDK's own glibc, which
+      # breaks host binaries (rustup, cargo build scripts). Linking still finds
+      # the SDK libraries through pkg-config (PKG_CONFIG_PATH stays set).
+      unset LD_LIBRARY_PATH
       rustup default stable
       npm ci
       npm run build
