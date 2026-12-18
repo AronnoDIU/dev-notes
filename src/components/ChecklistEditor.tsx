@@ -10,7 +10,15 @@ import {
   type CSSProperties,
 } from "react";
 import { Icon } from "../design/Icon";
-import { buildVirtualLayout, findRowIndex } from "./virtualLayout";
+import {
+  buildVirtualLayout,
+  estimateRowHeight,
+  findRowIndex,
+  flipOffsets,
+  anchorCorrection,
+  pickAnchor,
+  type RowBox,
+} from "./virtualLayout";
 import { motion, prefersReducedMotion } from "../design/motion";
 import { TaskTextEditor } from "../editor/TaskTextEditor";
 import { PerfProfiler } from "../editor/PerfProfiler";
@@ -209,8 +217,9 @@ export const ChecklistEditor = memo(function ChecklistEditor({
   const scrollContainer = useRef<HTMLElement | null>(null);
   const previousPositions = useRef(new Map<string, number>());
   const rowHeights = useRef(new Map<string, number>());
-  const rowIndexesRef = useRef(new Map<string, number>());
   const layoutUpdateFrame = useRef<number | null>(null);
+  // The first visible row and its top, so re-measured rows never move it.
+  const scrollAnchor = useRef<{ id: string; top: number } | null>(null);
   const layoutIdleTimer = useRef<number | null>(null);
   const [layoutVersion, setLayoutVersion] = useState(0);
   const [visibleRange, setVisibleRange] = useState({ start: 0, end: 24 });
@@ -234,7 +243,6 @@ export const ChecklistEditor = memo(function ChecklistEditor({
     () => new Map(orderedTasks.map((task, index) => [task.id, index])),
     [orderedTaskIds],
   );
-  rowIndexesRef.current = rowIndexes;
   const virtualLayout = useMemo(
     () =>
       buildVirtualLayout(
@@ -267,21 +275,39 @@ export const ChecklistEditor = memo(function ChecklistEditor({
     visibleRangeRef.current = next;
     setVisibleRange(next);
   }, []);
+  const renderedRowBoxes = useCallback((): RowBox[] => {
+    const container = scrollContainer.current;
+    const list = taskListRef.current;
+    if (!container || !list) return [];
+    const containerTop = container.getBoundingClientRect().top;
+    return [...list.querySelectorAll<HTMLElement>("[data-task-id]")].map((row) => {
+      const rect = row.getBoundingClientRect();
+      return { id: row.dataset.taskId ?? "", top: rect.top - containerTop, height: rect.height };
+    });
+  }, []);
+  const recordScrollAnchor = useCallback(() => {
+    const anchor = pickAnchor(renderedRowBoxes(), 0);
+    scrollAnchor.current = anchor ? { id: anchor.id, top: anchor.top } : null;
+  }, [renderedRowBoxes]);
+  /** Height-only changes (measured rows, new estimate): keep the anchor still. */
+  const restoreScrollAnchor = useCallback(() => {
+    const container = scrollContainer.current;
+    if (!container) return;
+    const correction = anchorCorrection(scrollAnchor.current, renderedRowBoxes());
+    if (Math.abs(correction) >= 0.5) container.scrollTop += correction;
+    recordScrollAnchor();
+  }, [recordScrollAnchor, renderedRowBoxes]);
   const onRowHeight = useCallback(
     (taskId: string, height: number) => {
       if (!Number.isFinite(height) || height <= 0) return;
-      const previousHeight = rowHeights.current.get(taskId) ?? ESTIMATED_TASK_ROW_HEIGHT;
-      const difference = height - previousHeight;
-      if (Math.abs(difference) < 0.5) return;
+      // An unmeasured row was laid out at the estimate, not the fallback.
+      const laidOutHeight =
+        rowHeights.current.get(taskId) ??
+        estimateRowHeight(rowHeights.current, ESTIMATED_TASK_ROW_HEIGHT);
+      if (Math.abs(height - laidOutHeight) < 0.5) return;
       rowHeights.current.set(taskId, height);
-      const rowIndex = rowIndexesRef.current.get(taskId);
-      if (
-        rowIndex !== undefined &&
-        rowIndex < visibleRangeRef.current.start &&
-        scrollContainer.current
-      ) {
-        scrollContainer.current.scrollTop += difference;
-      }
+      // ResizeObserver runs before paint, so the correction is never seen.
+      restoreScrollAnchor();
       if (taskId === editorStore.activeId) {
         // The row being typed in grows as text wraps; rows below reflow in normal
         // DOM flow, so the virtualizer's offsets can catch up once typing pauses
@@ -341,6 +367,7 @@ export const ChecklistEditor = memo(function ChecklistEditor({
       if (frame) return;
       frame = window.requestAnimationFrame(() => {
         frame = 0;
+        recordScrollAnchor();
         updateVisibleRange();
       });
     };
@@ -354,11 +381,17 @@ export const ChecklistEditor = memo(function ChecklistEditor({
       if (frame) window.cancelAnimationFrame(frame);
       scrollContainer.current = null;
     };
-  }, [updateVisibleRange]);
+  }, [recordScrollAnchor, updateVisibleRange]);
 
+  // A new layout with the same rows only changed heights: hold the anchor.
+  // A new order (done, priority, insert) keeps scrollTop and re-records.
+  const anchoredOrder = useRef(orderedTaskIds);
   useLayoutEffect(() => {
+    if (anchoredOrder.current === orderedTaskIds) restoreScrollAnchor();
+    else recordScrollAnchor();
+    anchoredOrder.current = orderedTaskIds;
     updateVisibleRange();
-  }, [layoutVersion, orderedTaskIds, updateVisibleRange]);
+  }, [layoutVersion, orderedTaskIds, recordScrollAnchor, restoreScrollAnchor, updateVisibleRange]);
 
   useEffect(
     () => () => {
@@ -373,30 +406,26 @@ export const ChecklistEditor = memo(function ChecklistEditor({
   useLayoutEffect(() => {
     const reduceMotion = prefersReducedMotion();
     const rows = checklistRef.current?.querySelectorAll<HTMLElement>("[data-task-id]") ?? [];
-    const viewport = scrollContainer.current?.getBoundingClientRect();
-    const nextPositions = new Map<string, number>();
-    rows.forEach((row) => {
-      const taskId = row.dataset.taskId;
-      if (!taskId) return;
+    const elements = new Map<string, HTMLElement>();
+    const boxes = [...rows].flatMap((row) => {
+      const id = row.dataset.taskId;
+      if (!id) return [];
+      elements.set(id, row);
       const rect = row.getBoundingClientRect();
-      const top = rect.top;
-      const previousTop = previousPositions.current.get(taskId);
-      // Only rows on screen before or after the move animate: overscan rows
-      // would each get a compositing layer for motion nobody sees.
-      const onScreen =
-        !viewport ||
-        [top, previousTop ?? top].some(
-          (edge) => edge + rect.height > viewport.top && edge < viewport.bottom,
-        );
-      if (!reduceMotion && onScreen && previousTop !== undefined && previousTop !== top) {
-        row.animate(
-          [{ transform: `translateY(${previousTop - top}px)` }, { transform: "translateY(0)" }],
-          { duration: motion.durationPanel, easing: motion.easeEnter },
-        );
-      }
-      nextPositions.set(taskId, top);
+      return [{ id, top: rect.top, height: rect.height }];
     });
-    previousPositions.current = nextPositions;
+    if (!reduceMotion) {
+      const viewport = scrollContainer.current?.getBoundingClientRect();
+      for (const { id, dy } of flipOffsets(previousPositions.current, boxes, viewport)) {
+        elements
+          .get(id)
+          ?.animate([{ transform: `translateY(${dy}px)` }, { transform: "translateY(0)" }], {
+            duration: motion.durationPanel,
+            easing: motion.easeEnter,
+          });
+      }
+    }
+    previousPositions.current = new Map(boxes.map((box) => [box.id, box.top]));
   }, [orderedTaskIds]);
 
   return (

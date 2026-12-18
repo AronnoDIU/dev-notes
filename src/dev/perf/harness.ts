@@ -8,7 +8,7 @@ import type { Editor } from "@tiptap/core";
 import { invoke } from "../../store/tauri";
 import type { Note, Profile, Task } from "../../store/types";
 import type { CaptureReport } from "../../editor/devPerf";
-import { frameStats } from "./stats";
+import { frameStats, type FrameStats } from "./stats";
 
 export const FIXTURE_SIZES = [10, 200, 1000] as const;
 const fixtureTitle = (size: number) => `Perf · ${size} tasks`;
@@ -31,6 +31,8 @@ export interface HarnessOptions {
 export interface ScenarioResult extends CaptureReport {
   scenario: string;
   perCharacter?: Record<string, number>;
+  /** Frames of the animation alone, without the window map around it (S7). */
+  motion?: FrameStats;
   notes?: string[];
 }
 
@@ -538,6 +540,7 @@ async function s7HideShow(): Promise<ScenarioResult[]> {
   await sleep(600);
   const moved = await motion;
   const into = finish(tauri ? "S7 show via handle (slide in)" : "S7 show (slide in)", {
+    motion: moved.stats,
     notes: [
       `motion starts ${(moved.startedAt - clickedAt).toFixed(0)} ms after click`,
       `motion only: ${moved.stats.frames} frames, p95 ${moved.stats.p95Ms} ms, max ${moved.stats.maxMs} ms, dropped ${moved.stats.droppedFrames}`,
@@ -599,6 +602,7 @@ async function s8Resize(): Promise<ScenarioResult> {
 async function s9Scroll(personal: string): Promise<ScenarioResult> {
   await openNote(personal, fixtureTitle(1000));
   const workspace = await waitFor(() => $<HTMLElement>(".workspace"));
+  const drift = await scrollAnchorDrift(workspace);
   perf().begin("S9 scroll");
   const startedAt = performance.now();
   while (performance.now() - startedAt < 2500) {
@@ -609,7 +613,33 @@ async function s9Scroll(personal: string): Promise<ScenarioResult> {
     workspace.scrollTop -= 96;
     await nextFrame();
   }
-  return finish("S9 scroll (1000 tasks)");
+  return finish("S9 scroll (1000 tasks)", {
+    notes: [`jump to unmeasured rows: first visible row moved ${drift.toFixed(1)} px`],
+  });
+}
+
+/**
+ * Jumps into unmeasured rows, then reports how far the first visible row moves
+ * while those rows are measured and the layout catches up (should be ~0).
+ */
+async function scrollAnchorDrift(workspace: HTMLElement) {
+  workspace.scrollTop = workspace.scrollHeight / 2;
+  for (let frame = 0; frame < 2; frame += 1) await nextFrame();
+  const firstVisible = () => {
+    const top = workspace.getBoundingClientRect().top;
+    const row = $$<HTMLElement>(".task-row").find(
+      (item) => item.getBoundingClientRect().bottom > top,
+    );
+    return row ? { id: row.dataset.taskId, top: row.getBoundingClientRect().top } : null;
+  };
+  const before = firstVisible();
+  for (let frame = 0; frame < 12; frame += 1) await nextFrame();
+  const row = before && $<HTMLElement>(`.task-row[data-task-id="${before.id}"]`);
+  const moved = row && before ? Math.abs(row.getBoundingClientRect().top - before.top) : Infinity;
+  workspace.scrollTop = 0;
+  await nextFrame();
+  if (moved > 2) throw new Error(`S9: scroll anchor moved ${moved.toFixed(1)} px`);
+  return moved;
 }
 
 async function s11EnterNewTask(personal: string): Promise<ScenarioResult> {

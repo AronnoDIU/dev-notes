@@ -38,6 +38,9 @@
 .workspace {
   overflow-x: hidden;
   overflow-y: auto;
+  /* The task list anchors its own scroll (ChecklistEditor), the same in
+     WebKitGTK and Chrome; native anchoring would correct twice. */
+  overflow-anchor: none;
   contain: layout;
 }
 .workspace-hidden {
