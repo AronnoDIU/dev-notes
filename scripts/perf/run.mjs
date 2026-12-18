@@ -112,9 +112,13 @@ function memoryTree(rootPid) {
       const name = readFileSync(`/proc/${pid}/comm`, "utf8").trim();
       const rollup = readFileSync(`/proc/${pid}/smaps_rollup`, "utf8");
       const field = (key) => Number(rollup.match(new RegExp(`^${key}:\\s+(\\d+)`, "mu"))?.[1] ?? 0);
+      // utime + stime (fields 14 and 15), in clock ticks (100 Hz on Linux).
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+      const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
       result.push({
         pid,
         name,
+        cpuSeconds: +((Number(fields[11]) + Number(fields[12])) / 100).toFixed(2),
         rssMb: +(field("Rss") / 1024).toFixed(1),
         pssMb: +(field("Pss") / 1024).toFixed(1),
       });
@@ -410,7 +414,10 @@ function printResult(result) {
   if (result.consoleErrors?.length)
     console.log(`console errors: ${result.consoleErrors.slice(0, 5).join(" | ")}`);
   if (result.memory)
-    console.log(`memory: ${result.memory.map((item) => `${item.name}=${item.pssMb}MB`).join(" ")}`);
+    console.log(
+      `memory: ${result.memory.map((item) => `${item.name}=${item.pssMb}MB`).join(" ")}; ` +
+        `cpu: ${result.memory.map((item) => `${item.name}=${item.cpuSeconds}s`).join(" ")}`,
+    );
   if (result.startup) console.log(`startup: ${JSON.stringify(result.startup)}`);
 }
 
