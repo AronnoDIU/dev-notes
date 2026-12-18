@@ -24,7 +24,7 @@ fn note_from_row(row: &Row<'_>) -> rusqlite::Result<Note> {
 pub async fn list_notes(app: AppHandle, profile_id: Option<String>) -> Result<Vec<Note>, AppError> {
     run_blocking(app, move |database| {
         let connection = database.lock()?;
-        let mut statement = connection.prepare(
+        let mut statement = connection.prepare_cached(
             "SELECT n.id, n.profile_id, n.title, n.created_at, n.updated_at, n.deleted_at
              FROM notes n JOIN profiles p ON p.id = n.profile_id
              WHERE n.deleted_at IS NULL AND p.deleted_at IS NULL AND (?1 IS NULL OR n.profile_id = ?1)

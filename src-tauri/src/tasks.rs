@@ -75,7 +75,7 @@ pub(crate) fn soft_delete_for_note(
 pub async fn list_tasks(app: AppHandle, note_id: String) -> Result<Vec<Task>, AppError> {
     run_blocking(app, move |database| {
         let connection = database.lock()?;
-        let mut statement = connection.prepare(
+        let mut statement = connection.prepare_cached(
             "SELECT id, note_id, text, done, done_at, priority, position, updated_at, deleted_at
              FROM tasks WHERE note_id = ?1 AND deleted_at IS NULL
              ORDER BY done ASC, priority DESC, position ASC",

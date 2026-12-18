@@ -57,6 +57,7 @@ pub struct Database {
 impl Database {
     pub fn open(path: &Path) -> Result<Self, AppError> {
         let mut connection = Connection::open(path)?;
+        Self::configure(&connection)?;
         Self::migrate(&mut connection)?;
         Ok(Self {
             connection: Mutex::new(connection),
@@ -94,6 +95,20 @@ impl Database {
             "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             (key, value),
         )?;
+        Ok(())
+    }
+
+    /// Connection tuning for a single-writer desktop database (measured in
+    /// docs/perf-notes.md, Stage 1): WAL avoids rewriting the main file on
+    /// every commit, synchronous=NORMAL is durable across application crashes
+    /// in WAL mode (only an OS crash/power loss can drop the last commits), and
+    /// the statement cache makes `prepare_cached` on hot paths free.
+    fn configure(connection: &Connection) -> Result<(), AppError> {
+        connection.pragma_update(None, "journal_mode", "WAL")?;
+        connection.pragma_update(None, "synchronous", "NORMAL")?;
+        connection.pragma_update(None, "cache_size", -8000)?; // 8 MiB page cache.
+        connection.pragma_update(None, "temp_store", "MEMORY")?;
+        connection.set_prepared_statement_cache_capacity(64);
         Ok(())
     }
 
@@ -155,6 +170,93 @@ pub fn record_sync_op<T: Serialize>(
 #[cfg(test)]
 mod tests {
     use super::Database;
+
+    /// Hot-path queries must use indexes: no full scan of `tasks` or `notes`.
+    #[test]
+    fn hot_queries_use_indexes() -> Result<(), Box<dyn std::error::Error>> {
+        let database = Database::in_memory()?;
+        let connection = database.lock()?;
+        connection.execute_batch("ANALYZE;")?;
+        let hot_queries = [
+            ("list_tasks", "SELECT id FROM tasks WHERE note_id = 'x' AND deleted_at IS NULL ORDER BY done ASC, priority DESC, position ASC"),
+            ("list_notes", "SELECT id FROM notes WHERE profile_id = 'x' AND deleted_at IS NULL ORDER BY updated_at DESC"),
+            ("badges", "SELECT n.profile_id, COUNT(*) FROM tasks t JOIN notes n ON n.id = t.note_id JOIN profiles p ON p.id = n.profile_id WHERE t.priority = 3 AND t.done = 0 AND t.deleted_at IS NULL AND n.deleted_at IS NULL AND p.deleted_at IS NULL GROUP BY n.profile_id"),
+            ("insert_task shift", "UPDATE tasks SET position = position + 1 WHERE note_id = 'x' AND priority = 3 AND done = 0 AND deleted_at IS NULL AND position >= 4"),
+            ("update_task", "SELECT done_at FROM tasks WHERE id = 'x' AND deleted_at IS NULL"),
+            ("all_view tasks", "SELECT id FROM tasks WHERE note_id = 'x' AND deleted_at IS NULL ORDER BY updated_at DESC"),
+        ];
+        for (name, query) in hot_queries {
+            let mut statement = connection.prepare(&format!("EXPLAIN QUERY PLAN {query}"))?;
+            let plan = statement
+                .query_map([], |row| row.get::<_, String>(3))?
+                .collect::<Result<Vec<_>, _>>()?
+                .join(" | ");
+            for table in ["tasks", "notes"] {
+                for alias in [format!("SCAN {table}"), format!("SCAN {} ", &table[..1])] {
+                    let full_scan = plan.split(" | ").any(|step| {
+                        (step == alias.trim() || step.starts_with(&alias)) && !step.contains("USING")
+                    });
+                    assert!(!full_scan, "{name} scans {table}: {plan}");
+                }
+            }
+            println!("{name}: {plan}");
+        }
+        Ok(())
+    }
+
+    /// `cargo test --release -- --ignored --nocapture write_benchmark`
+    #[test]
+    #[ignore = "benchmark"]
+    fn write_benchmark() -> Result<(), Box<dyn std::error::Error>> {
+        fn run(tuned: bool) -> Result<std::time::Duration, Box<dyn std::error::Error>> {
+            let directory = std::env::temp_dir().join(format!("dev-notes-bench-{tuned}-{}", std::process::id()));
+            std::fs::create_dir_all(&directory)?;
+            let path = directory.join("bench.sqlite3");
+            let _ = std::fs::remove_file(&path);
+            let mut connection = rusqlite::Connection::open(&path)?;
+            if tuned {
+                Database::configure(&connection)?;
+            }
+            Database::migrate(&mut connection)?;
+            connection.execute_batch(
+                "INSERT INTO profiles(id,name,icon,color,position,is_default,updated_at) VALUES ('p','P','P','#123',0,1,1);
+                 INSERT INTO notes(id,profile_id,title,created_at,updated_at) VALUES ('n','p','N',1,1);",
+            )?;
+            for index in 0..200 {
+                connection.execute(
+                    "INSERT INTO tasks(id,note_id,text,done,priority,position,updated_at) VALUES (?1,'n','review the deploy checklist',0,0,?2,1)",
+                    (format!("t{index}"), index),
+                )?;
+            }
+            let started = std::time::Instant::now();
+            for index in 0..2000 {
+                let transaction = connection.transaction()?;
+                transaction.execute(
+                    "UPDATE tasks SET text = ?1, updated_at = ?2 WHERE id = ?3",
+                    (format!("edited text {index}"), index, format!("t{}", index % 200)),
+                )?;
+                transaction.execute(
+                    "INSERT INTO sync_queue (op_id, entity, entity_id, op, payload, created_at) VALUES (?1,'task','t','update','{}',1)",
+                    [format!("op{index}")],
+                )?;
+                transaction.commit()?;
+            }
+            let elapsed = started.elapsed();
+            drop(connection);
+            let _ = std::fs::remove_dir_all(&directory);
+            Ok(elapsed)
+        }
+        let default = run(false)?;
+        let tuned = run(true)?;
+        println!(
+            "2000 task-update transactions: default {:.1} ms ({:.0} us/tx), WAL+NORMAL {:.1} ms ({:.0} us/tx)",
+            default.as_secs_f64() * 1e3,
+            default.as_secs_f64() * 1e6 / 2000.0,
+            tuned.as_secs_f64() * 1e3,
+            tuned.as_secs_f64() * 1e6 / 2000.0,
+        );
+        Ok(())
+    }
 
     #[test]
     fn first_migration_creates_the_expected_schema() -> Result<(), Box<dyn std::error::Error>> {

@@ -88,7 +88,7 @@ fn insert_profile(
 #[tauri::command]
 pub async fn list_profiles(database: State<'_, Database>) -> Result<Vec<Profile>, AppError> {
     let connection = database.lock()?;
-    let mut statement = connection.prepare(
+    let mut statement = connection.prepare_cached(
         "SELECT id, name, icon, color, position, is_default, updated_at, deleted_at FROM profiles WHERE deleted_at IS NULL ORDER BY position ASC, name ASC",
     )?;
     let profiles = statement

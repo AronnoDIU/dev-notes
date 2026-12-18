@@ -102,7 +102,7 @@ fn search_connection(
     query: &str,
     profile_id: Option<&str>,
 ) -> Result<Vec<SearchHit>, AppError> {
-    let mut statement = connection.prepare(
+    let mut statement = connection.prepare_cached(
         "WITH matches AS (
            SELECT t.id AS task_id, n.id AS note_id, n.title AS note_title, t.text AS task_text,
                   t.done, t.priority, t.position, t.updated_at, p.id AS profile_id,
@@ -265,7 +265,7 @@ pub async fn list_all_view_notes(
              WHERE n.deleted_at IS NULL AND p.deleted_at IS NULL \
              ORDER BY {order}"
         );
-        let mut statement = connection.prepare(&query)?;
+        let mut statement = connection.prepare_cached(&query)?;
         let rows = statement.query_map(params_from_iter(values.iter()), |row| {
             Ok(AllViewNote {
                 note: Note {
@@ -314,7 +314,7 @@ pub async fn list_all_view_tasks(
              FROM tasks t JOIN notes n ON n.id = t.note_id JOIN profiles p ON p.id = n.profile_id \
              WHERE {conditions} AND n.deleted_at IS NULL AND p.deleted_at IS NULL ORDER BY {order}"
         );
-        let mut statement = connection.prepare(&query)?;
+        let mut statement = connection.prepare_cached(&query)?;
         let rows = statement.query_map(params_from_iter(values.iter()), |row| {
             Ok(Task {
                 id: row.get(0)?,
@@ -376,7 +376,7 @@ pub async fn get_profile_pending_high_counts(
 ) -> Result<HashMap<String, u64>, String> {
     run_blocking(app, |database| {
         let connection = database.lock()?;
-        let mut statement = connection.prepare(
+        let mut statement = connection.prepare_cached(
             "SELECT n.profile_id, COUNT(*) FROM tasks t JOIN notes n ON n.id = t.note_id \
              JOIN profiles p ON p.id = n.profile_id \
              WHERE t.priority = 3 AND t.done = 0 AND t.deleted_at IS NULL \

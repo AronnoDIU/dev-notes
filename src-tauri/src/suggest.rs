@@ -414,7 +414,7 @@ pub fn replace_document_in_transaction(
     updated_at: i64,
 ) -> Result<(), AppError> {
     let old_terms = {
-        let mut statement = transaction.prepare(
+        let mut statement = transaction.prepare_cached(
             "SELECT term, frequency FROM suggestion_document_terms WHERE document_id = ?1",
         )?;
         let rows = statement.query_map([document_id], |row| {
@@ -423,7 +423,7 @@ pub fn replace_document_in_transaction(
         rows.collect::<Result<Vec<_>, _>>()?
     };
     let old_bigrams = {
-        let mut statement = transaction.prepare(
+        let mut statement = transaction.prepare_cached(
             "SELECT previous_word, word, frequency FROM suggestion_document_bigrams WHERE document_id = ?1",
         )?;
         let rows = statement.query_map([document_id], |row| {
@@ -525,7 +525,7 @@ pub fn rebuild_index(database: &Database) -> Result<(), AppError> {
     transaction.execute("DELETE FROM suggestion_bigrams", [])?;
 
     let documents = {
-        let mut statement = transaction.prepare(
+        let mut statement = transaction.prepare_cached(
             "SELECT 'note:' || id, title, updated_at FROM notes WHERE deleted_at IS NULL \
              UNION ALL \
              SELECT 'task:' || t.id, t.text, t.updated_at FROM tasks t \
