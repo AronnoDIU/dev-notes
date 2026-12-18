@@ -43,7 +43,7 @@ cargo test --locked
 cargo clippy --locked --all-targets --all-features -- -D warnings
 ```
 
-GitHub Actions runs the frontend checks and Rust formatting, tests, Clippy, and build on `ubuntu-latest`.
+GitHub Actions runs these checks, a bundle-size budget (`npm run check:bundle`) and a release build on `ubuntu-latest`. Performance rules and the local perf harness are described in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Current features
 
