@@ -17,6 +17,7 @@ import type { Priority, Task } from "../store/types";
 const priorityNames = ["No priority", "Low priority", "Medium priority", "High priority"];
 const ESTIMATED_TASK_ROW_HEIGHT = 55;
 const VIRTUAL_OVERSCAN_PX = 440;
+const ACTIVE_ROW_LAYOUT_IDLE_MS = 400;
 
 interface TaskRowProps {
   task: Task;
@@ -223,6 +224,7 @@ export const ChecklistEditor = memo(function ChecklistEditor({
   const rowHeights = useRef(new Map<string, number>());
   const rowIndexesRef = useRef(new Map<string, number>());
   const layoutUpdateFrame = useRef<number | null>(null);
+  const layoutIdleTimer = useRef<number | null>(null);
   const [layoutVersion, setLayoutVersion] = useState(0);
   const [visibleRange, setVisibleRange] = useState({ start: 0, end: 24 });
   const visibleRangeRef = useRef(visibleRange);
@@ -281,26 +283,40 @@ export const ChecklistEditor = memo(function ChecklistEditor({
     visibleRangeRef.current = next;
     setVisibleRange(next);
   }, []);
-  const onRowHeight = useCallback((taskId: string, height: number) => {
-    if (!Number.isFinite(height) || height <= 0) return;
-    const previousHeight = rowHeights.current.get(taskId) ?? ESTIMATED_TASK_ROW_HEIGHT;
-    const difference = height - previousHeight;
-    if (Math.abs(difference) < 0.5) return;
-    rowHeights.current.set(taskId, height);
-    const rowIndex = rowIndexesRef.current.get(taskId);
-    if (
-      rowIndex !== undefined &&
-      rowIndex < visibleRangeRef.current.start &&
-      scrollContainer.current
-    ) {
-      scrollContainer.current.scrollTop += difference;
-    }
-    if (layoutUpdateFrame.current !== null) return;
-    layoutUpdateFrame.current = window.requestAnimationFrame(() => {
-      layoutUpdateFrame.current = null;
-      setLayoutVersion((version) => version + 1);
-    });
-  }, []);
+  const onRowHeight = useCallback(
+    (taskId: string, height: number) => {
+      if (!Number.isFinite(height) || height <= 0) return;
+      const previousHeight = rowHeights.current.get(taskId) ?? ESTIMATED_TASK_ROW_HEIGHT;
+      const difference = height - previousHeight;
+      if (Math.abs(difference) < 0.5) return;
+      rowHeights.current.set(taskId, height);
+      const rowIndex = rowIndexesRef.current.get(taskId);
+      if (
+        rowIndex !== undefined &&
+        rowIndex < visibleRangeRef.current.start &&
+        scrollContainer.current
+      ) {
+        scrollContainer.current.scrollTop += difference;
+      }
+      if (taskId === editorStore.activeId) {
+        // The row being typed in grows as text wraps; rows below reflow in normal
+        // DOM flow, so the virtualizer's offsets can catch up once typing pauses
+        // instead of re-rendering the list on every wrap.
+        if (layoutIdleTimer.current !== null) window.clearTimeout(layoutIdleTimer.current);
+        layoutIdleTimer.current = window.setTimeout(() => {
+          layoutIdleTimer.current = null;
+          setLayoutVersion((version) => version + 1);
+        }, ACTIVE_ROW_LAYOUT_IDLE_MS);
+        return;
+      }
+      if (layoutUpdateFrame.current !== null) return;
+      layoutUpdateFrame.current = window.requestAnimationFrame(() => {
+        layoutUpdateFrame.current = null;
+        setLayoutVersion((version) => version + 1);
+      });
+    },
+    [editorStore],
+  );
   const activateTask = useCallback(
     (taskId: string, cursorOffset: number | null) => editorStore.activate(taskId, cursorOffset),
     [editorStore],
@@ -365,6 +381,7 @@ export const ChecklistEditor = memo(function ChecklistEditor({
       if (layoutUpdateFrame.current !== null) {
         window.cancelAnimationFrame(layoutUpdateFrame.current);
       }
+      if (layoutIdleTimer.current !== null) window.clearTimeout(layoutIdleTimer.current);
     },
     [],
   );

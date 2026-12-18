@@ -55,6 +55,11 @@ export class TaskEditorStore {
     return nextSnapshot;
   };
 
+  /** The task whose editor is live, if any. */
+  get activeId() {
+    return this.activeTaskId;
+  }
+
   subscribe = (taskId: string, listener: () => void) => {
     const listeners = this.subscribers.get(taskId) ?? new Set<() => void>();
     listeners.add(listener);
