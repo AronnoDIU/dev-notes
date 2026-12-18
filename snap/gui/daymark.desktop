@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Daymark
+Comment=Offline-first notes and checklists for developers
+Exec=daymark
+Icon=${SNAP}/meta/gui/daymark.png
+Terminal=false
+Categories=Utility;Development;
+Keywords=notes;todo;checklist;tasks;
+StartupWMClass=dev-notes

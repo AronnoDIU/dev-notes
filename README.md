@@ -2,6 +2,14 @@
 
 Daymark is an offline-first desktop notes and checklist app for developers. The local SQLite database is the source of truth; the app makes no network requests and sync is intentionally not implemented in Phase 0–2.
 
+## Install
+
+```sh
+sudo snap install daymark
+```
+
+The snap runs strictly confined and keeps its database in `~/snap/daymark/current/.local/share/com.aronno.devnotes/`.
+
 ## Requirements on Ubuntu 26.04
 
 Install the Tauri Linux build dependencies, including WebKitGTK 4.1 and libsecret:
@@ -73,3 +81,7 @@ Autostart is optional and disabled by default; enabling it restores the last sav
 The bundled en_US Hunspell files and their complete upstream notice are listed in [`THIRD_PARTY.md`](THIRD_PARTY.md). `@tiptap/pm` is a direct dependency because the Phase 2 extensions implement ProseMirror plugins and decorations using Tiptap's matching ProseMirror versions.
 
 See [`docs/phase-2-manual-tests.md`](docs/phase-2-manual-tests.md) for feature and performance verification, including the 500-task typing check. Later phases include Google sign-in and sync providers.
+
+## Snap packaging
+
+`snap/snapcraft.yaml` builds a strictly confined core24 snap with the `gnome` extension, which provides GTK3, WebKitGTK 4.1 and the tray library from the shared `gnome-46-2404` platform snap. The binary must be built on Ubuntu 24.04, so `.github/workflows/snap.yml` builds it in CI (on version tags and on demand) and uploads it as an artifact. A run with "publish" checked, or a `v*` tag, also releases it to the Snap Store; that needs the `SNAPCRAFT_LOGIN_FILE` repository secret (`snapcraft export-login`).

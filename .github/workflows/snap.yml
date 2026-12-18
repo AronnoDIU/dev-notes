@@ -1,0 +1,54 @@
+name: Snap
+
+# Builds the snap on every version tag and on demand; publishes to the Snap
+# Store when "publish" is chosen or for a version tag. Publishing needs the
+# SNAPCRAFT_LOGIN_FILE secret (from `snapcraft export-login`).
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Upload to the Snap Store"
+        type: boolean
+        default: false
+      channel:
+        description: "Snap Store channel"
+        type: choice
+        default: edge
+        options: [stable, candidate, beta, edge]
+
+concurrency:
+  group: snap-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  snap:
+    # core24 snaps build on Ubuntu 24.04 (the action uses an LXD container).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build snap
+        id: build
+        uses: snapcore/action-build@v1
+
+      - name: Upload snap artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: daymark-snap
+          path: ${{ steps.build.outputs.snap }}
+          if-no-files-found: error
+
+      - name: Publish to the Snap Store
+        if: inputs.publish || startsWith(github.ref, 'refs/tags/v')
+        uses: snapcore/action-publish@v1
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_LOGIN_FILE }}
+        with:
+          snap: ${{ steps.build.outputs.snap }}
+          release: ${{ inputs.channel || 'stable' }}

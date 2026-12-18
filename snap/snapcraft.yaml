@@ -1,0 +1,71 @@
+name: daymark
+title: Daymark
+base: core24
+version: "0.1.0"
+summary: Offline-first notes and checklists for developers, in a sidebar panel
+description: |
+  Daymark is a fast, keyboard-first notes and checklist panel that sits at the
+  edge of your screen.
+
+  * Checklists with priorities, done tasks settling to the bottom
+  * Ghost-text suggestions from your own notes (Tab accepts) and offline spellcheck
+  * Profiles (for example Personal and Work) with Ctrl+Alt+1-9 switching
+  * Search across every task and note title with Ctrl+K
+  * A slide-out sidebar panel with a small handle to bring it back
+  * Light and dark themes that follow the system
+
+  Everything stays on your device: a local SQLite database, no account and no
+  network access.
+grade: stable
+confinement: strict
+compression: xz
+icon: snap/gui/daymark.png
+website: https://github.com/AronnoDIU/dev-notes
+source-code: https://github.com/AronnoDIU/dev-notes
+issues: https://github.com/AronnoDIU/dev-notes/issues
+
+platforms:
+  amd64:
+    build-on: amd64
+    build-for: amd64
+
+slots:
+  # tauri-plugin-single-instance owns "<identifier>.SingleInstance" on the
+  # session bus; strict confinement only allows names declared here.
+  daymark-single-instance:
+    interface: dbus
+    bus: session
+    name: com.aronno.devnotes.SingleInstance
+
+apps:
+  daymark:
+    command: usr/bin/dev-notes
+    # gnome: GTK3, WebKitGTK 4.1 and the tray library come from the shared
+    # gnome-46-2404 platform snap; also plugs desktop, wayland, x11, opengl.
+    extensions: [gnome]
+    # "Start at login" (tauri-plugin-autostart) writes this file under the
+    # snap's $HOME/.config/autostart; snapd launches the app from it.
+    autostart: dev-notes.desktop
+    slots: [daymark-single-instance]
+    plugs:
+      - unity7 # tray icon (StatusNotifier)
+
+parts:
+  daymark:
+    plugin: nil
+    source: .
+    build-snaps:
+      - node/22/stable
+      - rustup
+    build-packages:
+      - build-essential
+      - pkg-config
+    override-build: |
+      set -eu
+      rustup default stable
+      npm ci
+      npm run build
+      # What `tauri build` does, without the CLI (see .github/workflows/ci.yml).
+      cargo build --locked --release \
+        --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol
+      install -Dm755 src-tauri/target/release/dev-notes "$CRAFT_PART_INSTALL/usr/bin/dev-notes"

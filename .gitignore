@@ -26,3 +26,9 @@ dist-ssr
 # Local perf artifacts (harness data dirs, window captures)
 /target/
 .perf-window.*
+
+# Snapcraft build output
+*.snap
+/parts/
+/stage/
+/prime/
