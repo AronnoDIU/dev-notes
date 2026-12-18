@@ -444,9 +444,31 @@ async function phaseBreakdown(selector: string, action: () => void) {
   return `commit ${f(committed - started)} ms, frame wait ${f(frameStart - committed)}, style+layout ${f(layoutDone - frameStart)}, paint+rest ${f(painted - layoutDone)}, total ${f(painted - started)}`;
 }
 
+/** Worst rAF delta while `action` runs and for `windowMs` after it. */
+async function worstFrameDuring(action: () => Promise<unknown>, windowMs: number) {
+  let worst = 0;
+  let last = 0;
+  let running = true;
+  const tick = (now: number) => {
+    if (last) worst = Math.max(worst, now - last);
+    last = now;
+    if (running) window.requestAnimationFrame(tick);
+  };
+  window.requestAnimationFrame(tick);
+  await action();
+  await sleep(windowMs);
+  running = false;
+  return Math.round(worst);
+}
+
 async function s6Settings(): Promise<ScenarioResult> {
   perf().begin("S6 settings");
   const breakdown: string[] = [];
+  const worstByControl = new Map<string, number>();
+  const track = async (name: string, action: () => Promise<unknown>, windowMs: number) => {
+    const worst = await worstFrameDuring(action, windowMs);
+    worstByControl.set(name, Math.max(worstByControl.get(name) ?? 0, worst));
+  };
   for (let round = 0; round < 2; round += 1) {
     const open = await waitFor(() => $<HTMLButtonElement>('button[aria-label="Open settings"]'));
     if (round === 0)
@@ -456,10 +478,9 @@ async function s6Settings(): Promise<ScenarioResult> {
     await sleep(300);
     for (const checkbox of $$<HTMLInputElement>('input[type="checkbox"]', screen)) {
       if (checkbox.closest(".autostart-option")) continue; // writes a desktop entry.
-      await measure("settings-change", () => checkbox.click());
-      await sleep(250);
-      await measure("settings-change", () => checkbox.click());
-      await sleep(250);
+      const name = checkbox.closest("label")?.textContent?.trim().slice(0, 28) ?? "checkbox";
+      await track(name, () => measure("settings-change", () => checkbox.click()), 250);
+      await track(name, () => measure("settings-change", () => checkbox.click()), 250);
     }
     for (const select of $$<HTMLSelectElement>("select", screen)) {
       const label = select.closest("label")?.textContent?.toLowerCase() ?? "";
@@ -467,15 +488,25 @@ async function s6Settings(): Promise<ScenarioResult> {
       const original = select.value;
       const alternative = Array.from(select.options).find((option) => option.value !== original);
       if (!alternative) continue;
-      await measure("settings-change", () => setSelectValue(select, alternative.value));
-      await sleep(350);
-      await measure("settings-change", () => setSelectValue(select, original));
-      await sleep(350);
+      const name = `select: ${label.trim().slice(0, 22)}`;
+      await track(
+        name,
+        () => measure("settings-change", () => setSelectValue(select, alternative.value)),
+        350,
+      );
+      await track(
+        name,
+        () => measure("settings-change", () => setSelectValue(select, original)),
+        350,
+      );
     }
     const back = $<HTMLButtonElement>('button[aria-label="Back to notes"]', screen);
     await measure("settings-close", () => back?.click());
     await sleep(300);
   }
+  breakdown.push(
+    `worst frame per control: ${Array.from(worstByControl, ([name, ms]) => `${name}=${ms}ms`).join("; ")}`,
+  );
   return finish("S6 settings open/change/close", { notes: breakdown });
 }
 
