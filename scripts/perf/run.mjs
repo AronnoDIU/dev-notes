@@ -321,6 +321,13 @@ async function runStartup() {
         processToFirstPaintMs: report.firstPaintEpochMs - start,
         processToInteractiveMs: report.interactiveEpochMs - start,
         processToWebviewOriginMs: report.timeOriginEpochMs - start,
+        webview: {
+          contentInDomMs: report.contentInDomMs,
+          firstPaintMs: report.firstPaintMs,
+          mainThreadBusiestGapBeforeFirstPaintMs: report.mainThreadBusiestGapBeforeFirstPaintMs,
+          timerTicksBeforeFirstPaint: report.timerTicksBeforeFirstPaint,
+          firstLayoutMs: report.firstLayoutMs,
+        },
         memory,
       });
     } finally {
@@ -345,7 +352,7 @@ function printResult(result) {
     for (const sample of result.startupSamples) {
       const total = sample.memory.reduce((sum, item) => sum + item.pssMb, 0).toFixed(1);
       console.log(
-        `run ${sample.run} (${sample.kind}): first paint ${sample.processToFirstPaintMs} ms, interactive ${sample.processToInteractiveMs} ms, PSS total ${total} MB ` +
+        `run ${sample.run} (${sample.kind}): first paint ${sample.processToFirstPaintMs} ms, interactive ${sample.processToInteractiveMs} ms, webview ${JSON.stringify(sample.webview ?? {})}, PSS total ${total} MB ` +
           sample.memory.map((item) => `${item.name}=${item.pssMb}`).join(" "),
       );
     }

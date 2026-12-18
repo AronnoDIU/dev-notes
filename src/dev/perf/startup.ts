@@ -29,7 +29,25 @@ export async function reportStartup() {
   const epoch = (time: number) => Math.round(performance.timeOrigin + time);
   await whenPresent("#root > *");
   const contentInDom = performance.now();
+  // Forces the first style recalc + layout synchronously, to time it alone.
+  document.body.getBoundingClientRect();
+  const firstLayoutMs = performance.now() - contentInDom;
+  // Main-thread probe: a chain of 0 ms timers; big gaps mean JS (or the engine
+  // on the main thread) was busy, small gaps mean it was idle waiting.
+  let busiestGapMs = 0;
+  let timerTicks = 0;
+  let probing = true;
+  let lastTick = performance.now();
+  const probe = () => {
+    const now = performance.now();
+    busiestGapMs = Math.max(busiestGapMs, now - lastTick);
+    lastTick = now;
+    timerTicks += 1;
+    if (probing) window.setTimeout(probe, 0);
+  };
+  window.setTimeout(probe, 0);
   const firstPaint = await afterNextPaint();
+  probing = false;
   await whenPresent(".profile-tab, .task-row, .welcome-state");
   const interactive = await afterNextPaint();
   const navigation = performance.getEntriesByType("navigation")[0] as
@@ -40,6 +58,9 @@ export async function reportStartup() {
     domContentLoadedMs: Math.round(navigation?.domContentLoadedEventEnd ?? 0),
     contentInDomMs: Math.round(contentInDom),
     firstPaintMs: Math.round(firstPaint),
+    mainThreadBusiestGapBeforeFirstPaintMs: Math.round(busiestGapMs),
+    timerTicksBeforeFirstPaint: timerTicks,
+    firstLayoutMs: Math.round(firstLayoutMs),
     interactiveMs: Math.round(interactive),
     firstPaintEpochMs: epoch(firstPaint),
     interactiveEpochMs: epoch(interactive),
