@@ -150,8 +150,48 @@ The first Stage 1 build ran every note-view scenario at an **80 ms rAF cadence**
 - **Web Worker for suggestions**: suggestion lookup is synchronous and below 0.1 ms per keystroke; a worker would add a message hop and could not paint ghost text in the same frame.
 - **Spellcheck**: one `spell_check_words` per 200-character burst, only for unseen words; nothing to remove.
 - **Search debounce of 120–150 ms** (suggested in the brief) cannot meet the ~100 ms budget by construction; 60 ms does.
-- **Remaining S11 cost** (70/85 ms) is mounting a fresh TipTap editor for the new row; addressed in Stage 2.
+- **Remaining S11 cost** (70/85 ms) was first attributed to mounting a fresh TipTap editor. Per-command IPC timing added in Stage 2 showed it was a 50 ms `insert_task` (FTS triggers scanning the index); see Stage 2.
 - **Chrome-mock-only outlier**: one ~50 ms frame / 74 ms keystroke in S1 at 1000 tasks with no long task or slow span. It never appears in Tauri and is attributed to GC in the mock's structured-clone store.
+
+---
+
+## Stage 2: React, state, bundle (and the slow write Stage 1 missed)
+
+Captures now also record the round-trip time of every IPC command (p50/p95/max), and the harness has a phase probe that splits an interaction into React commit / wait for frame / style+layout / paint. Both found problems the Stage 0 counters could not.
+
+| Change (commit)                                                              | Metric                                              | Before       | After          |
+| ---------------------------------------------------------------------------- | --------------------------------------------------- | ------------ | -------------- |
+| FTS rows keyed by rowid, re-index only on text change (`perf(db): key FTS…`) | `insert_task` round trip, 1000-task note            | 50 ms        | **2 ms**       |
+|                                                                              | S11 Enter → new task, release p50/p95               | 70 / 85 ms   | **22 / 36 ms** |
+|                                                                              | `update_task` round trip (typing save, toggle)      | 2–9 ms       | 1–6 ms         |
+| Active row's wrap no longer re-renders the list (`perf: stop re-rendering…`) | React commits per typed character (Chrome dev)      | 0.29–0.41    | **0.08–0.10**  |
+| Idle pre-warm of overlays (`perf: pre-warm overlays…`)                       | first Ctrl+K open, release                          | 51 ms        | **11 ms**      |
+|                                                                              | first settings open, release                        | 95–100 ms    | **25 ms**      |
+| Plain-text editor schema, StarterKit and opener removed (`perf(bundle): …`)  | JS bundle (gz)                                      | 226 KB       | **199 KB**     |
+|                                                                              | TipTap editor construction (Chrome / WebKitGTK avg) | 1.5 / 4.3 ms | 0.8 / 3.9 ms   |
+|                                                                              | S11 release p50/p95                                 | 22 / 36 ms   | **21 / 25 ms** |
+| Handle window gets its own 1 KB entry (`perf: give the handle window…`)      | handle web process PSS at startup                   | 71 MB        | **59.5 MB**    |
+|                                                                              | total warm PSS after startup (3 runs)               | 357–360 MB   | **328 MB**     |
+|                                                                              | warm interactive (startup harness)                  | 1158–1202 ms | 1083–1137 ms   |
+
+Full results: `docs/perf-results/stage2/tauri-release.json` and `chrome-headed.json`. Every S1–S11 budget is met in the release build except one frame in S7 slide-in (below).
+
+### Finding: the first overlay frame waits on WebKitGTK, not on us
+
+Phase probe for the first settings open (release): React commit 2 ms, style+layout 1 ms, paint < 1 ms, but **97 ms between the commit and the next animation frame**, with the main thread idle. Making the settings screen non-scrolling or the form controls `appearance: none` changed nothing (95–105 ms). Second and later opens take 4 ms. This is first-use work inside the engine (new layer/backing store setup), which is why rendering the overlays once, invisibly and `inert`, 400 ms after startup removes it from the first real open.
+
+### Finding: S7 slide-in drops one frame on every build today
+
+S7 slide-in shows one 25–50 ms frame in most runs. Bisect: today's HEAD, HEAD with the Stage 1 S7 code, and a fresh rebuild of the Stage 1 commit itself (`4b14609`) all show it, while the Stage 1 run recorded 0 dropped frames. It is therefore not a code regression but environment-dependent: the long frame is the one in which the hidden X11 window is re-mapped. Investigated in Stage 3.
+
+### Not changed, with reasons
+
+- **One shared TipTap editor across rows** (planned Stage 2.1): the microbenchmark (`E1`) shows construction at 3.9 ms average in WebKitGTK versus 0.45 ms for a state swap, but S11 already meets budget at 25 ms p95; the rewrite's risk (focus, history, StrictMode remounts) is not justified by ~3 ms.
+- **Code-splitting the overlays**: settings, search and shortcut help total ~16 KB source (~3 KB gz, ~1.5% of the bundle). A lazy boundary would reintroduce the first-open delay the pre-warm removes. React DOM (204 KB minified) and ProseMirror/TipTap (~290 KB) are the bundle; neither is replaceable without a rewrite.
+- **Remaining React commits while typing**: 4–5 saves per 200-character burst, each committing the editor once (logged twice because the `app-shell` profiler wraps `editor`). They fire when typing pauses, never per keystroke.
+- **Scroll commits**: the virtualized list re-renders its window on every scroll frame (306 Profiler commits in S9). Frames stay within budget (Tauri p95 17 ms, max 25 ms), so this is left for later.
+- **React commit counts in release builds are always 0**: production React does not run `Profiler` callbacks; commit counts come from Chrome/dev runs.
+- **StrictMode**: kept in development. Production React does not double-invoke effects; all effects that subscribe to Tauri events or timers return cleanups (checked while touching them in Stages 1–2).
 
 ---
 
