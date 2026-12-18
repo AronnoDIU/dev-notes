@@ -392,8 +392,8 @@ mod tests {
         seed(&database);
         let mut connection = database.lock().expect("lock");
         let transaction = connection.transaction().expect("transaction");
-        let inserted = insert_task_in_transaction(&transaction, "n", "new", Some("a"), 0, 9)
-            .expect("insert");
+        let inserted =
+            insert_task_in_transaction(&transaction, "n", "new", Some("a"), 0, 9).expect("insert");
         assert_eq!((inserted.task.priority, inserted.task.position), (3, 1));
         let mut moved: Vec<_> = inserted
             .shifted
@@ -403,7 +403,11 @@ mod tests {
         moved.sort();
         assert_eq!(moved, vec![("b", 2), ("c", 3)]);
         let queued: i64 = transaction
-            .query_row("SELECT COUNT(*) FROM sync_queue WHERE entity = 'task'", [], |row| row.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM sync_queue WHERE entity = 'task'",
+                [],
+                |row| row.get(0),
+            )
             .expect("count");
         assert_eq!(queued, 3, "one create plus one update per shifted peer");
     }

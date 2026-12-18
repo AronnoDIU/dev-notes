@@ -10,8 +10,8 @@ use std::{
 
 use serde::Serialize;
 use tauri::{
-    AppHandle, Emitter, LogicalSize, Manager, Monitor, PhysicalPosition, PhysicalSize, State, Window,
-    WindowEvent,
+    AppHandle, Emitter, LogicalSize, Manager, Monitor, PhysicalPosition, PhysicalSize, State,
+    Window, WindowEvent,
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
 };
@@ -202,9 +202,9 @@ fn log_panel_shown() {
 
 pub fn initialize(app: &AppHandle, database: &Database) -> Result<(), String> {
     let mut state = persisted_state(database).map_err(|error| error.to_string())?;
-    let force_visible =
-        (cfg!(debug_assertions) || std::env::var("VITE_DEV_PERF").as_deref() == Ok("1"))
-            && std::env::var_os("DEV_NOTES_PERF_VISIBLE").is_some();
+    let force_visible = (cfg!(debug_assertions)
+        || std::env::var("VITE_DEV_PERF").as_deref() == Ok("1"))
+        && std::env::var_os("DEV_NOTES_PERF_VISIBLE").is_some();
     let app_handle = app.clone();
     let areas = available_monitor_areas(app)?;
     let area = selected_area(&areas, state.monitor.as_deref())?.clone();
@@ -233,7 +233,7 @@ pub fn initialize(app: &AppHandle, database: &Database) -> Result<(), String> {
     // as an empty white or black rectangle.
     let canvas = match panel_window.theme() {
         Ok(tauri::Theme::Dark) => tauri::window::Color(0x16, 0x18, 0x1b, 0xff), // --canvas, dark
-        _ => tauri::window::Color(0xf4, 0xf5, 0xf6, 0xff),                    // --canvas, light
+        _ => tauri::window::Color(0xf4, 0xf5, 0xf6, 0xff),                      // --canvas, light
     };
     let _ = panel_window.set_background_color(Some(canvas));
     if state.hidden && !force_visible {
@@ -250,7 +250,9 @@ pub fn initialize(app: &AppHandle, database: &Database) -> Result<(), String> {
         panel_window
             .set_size(LogicalSize::new(460.0, f64::from(state.height)))
             .map_err(|error| error.to_string())?;
-        panel_window.set_focus().map_err(|error| error.to_string())?;
+        panel_window
+            .set_focus()
+            .map_err(|error| error.to_string())?;
         eprintln!(
             "dev-notes: perf visibility override (saved_hidden={}, visible={})",
             state.hidden,

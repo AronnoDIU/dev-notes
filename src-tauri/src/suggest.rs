@@ -756,15 +756,23 @@ mod tests {
         index.dismissals.insert("deploy".to_string(), 3);
 
         let snapshot = serde_json::to_value(index.snapshot()).expect("snapshot should serialize");
-        let terms = snapshot["terms"].as_array().expect("terms should be an array");
+        let terms = snapshot["terms"]
+            .as_array()
+            .expect("terms should be an array");
         assert!(terms.iter().any(|term| {
             term["word"] == "deploy" && term["frequency"] == 1 && term["developer"] == true
         }));
-        assert!(snapshot["bigrams"].as_array().unwrap().iter().any(|bigram| {
-            bigram["previous_word"] == "deploy"
-                && bigram["word"] == "design"
-                && bigram["frequency"] == 1
-        }));
+        assert!(
+            snapshot["bigrams"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|bigram| {
+                    bigram["previous_word"] == "deploy"
+                        && bigram["word"] == "design"
+                        && bigram["frequency"] == 1
+                })
+        );
         assert_eq!(snapshot["dismissals"]["deploy"], 3);
     }
 

@@ -179,12 +179,30 @@ mod tests {
         let connection = database.lock()?;
         connection.execute_batch("ANALYZE;")?;
         let hot_queries = [
-            ("list_tasks", "SELECT id FROM tasks WHERE note_id = 'x' AND deleted_at IS NULL ORDER BY done ASC, priority DESC, position ASC"),
-            ("list_notes", "SELECT id FROM notes WHERE profile_id = 'x' AND deleted_at IS NULL ORDER BY updated_at DESC"),
-            ("badges", "SELECT n.profile_id, COUNT(*) FROM tasks t JOIN notes n ON n.id = t.note_id JOIN profiles p ON p.id = n.profile_id WHERE t.priority = 3 AND t.done = 0 AND t.deleted_at IS NULL AND n.deleted_at IS NULL AND p.deleted_at IS NULL GROUP BY n.profile_id"),
-            ("insert_task shift", "UPDATE tasks SET position = position + 1 WHERE note_id = 'x' AND priority = 3 AND done = 0 AND deleted_at IS NULL AND position >= 4"),
-            ("update_task", "SELECT done_at FROM tasks WHERE id = 'x' AND deleted_at IS NULL"),
-            ("all_view tasks", "SELECT id FROM tasks WHERE note_id = 'x' AND deleted_at IS NULL ORDER BY updated_at DESC"),
+            (
+                "list_tasks",
+                "SELECT id FROM tasks WHERE note_id = 'x' AND deleted_at IS NULL ORDER BY done ASC, priority DESC, position ASC",
+            ),
+            (
+                "list_notes",
+                "SELECT id FROM notes WHERE profile_id = 'x' AND deleted_at IS NULL ORDER BY updated_at DESC",
+            ),
+            (
+                "badges",
+                "SELECT n.profile_id, COUNT(*) FROM tasks t JOIN notes n ON n.id = t.note_id JOIN profiles p ON p.id = n.profile_id WHERE t.priority = 3 AND t.done = 0 AND t.deleted_at IS NULL AND n.deleted_at IS NULL AND p.deleted_at IS NULL GROUP BY n.profile_id",
+            ),
+            (
+                "insert_task shift",
+                "UPDATE tasks SET position = position + 1 WHERE note_id = 'x' AND priority = 3 AND done = 0 AND deleted_at IS NULL AND position >= 4",
+            ),
+            (
+                "update_task",
+                "SELECT done_at FROM tasks WHERE id = 'x' AND deleted_at IS NULL",
+            ),
+            (
+                "all_view tasks",
+                "SELECT id FROM tasks WHERE note_id = 'x' AND deleted_at IS NULL ORDER BY updated_at DESC",
+            ),
         ];
         for (name, query) in hot_queries {
             let mut statement = connection.prepare(&format!("EXPLAIN QUERY PLAN {query}"))?;
@@ -195,7 +213,8 @@ mod tests {
             for table in ["tasks", "notes"] {
                 for alias in [format!("SCAN {table}"), format!("SCAN {} ", &table[..1])] {
                     let full_scan = plan.split(" | ").any(|step| {
-                        (step == alias.trim() || step.starts_with(&alias)) && !step.contains("USING")
+                        (step == alias.trim() || step.starts_with(&alias))
+                            && !step.contains("USING")
                     });
                     assert!(!full_scan, "{name} scans {table}: {plan}");
                 }
@@ -210,7 +229,8 @@ mod tests {
     #[ignore = "benchmark"]
     fn write_benchmark() -> Result<(), Box<dyn std::error::Error>> {
         fn run(tuned: bool) -> Result<std::time::Duration, Box<dyn std::error::Error>> {
-            let directory = std::env::temp_dir().join(format!("dev-notes-bench-{tuned}-{}", std::process::id()));
+            let directory = std::env::temp_dir()
+                .join(format!("dev-notes-bench-{tuned}-{}", std::process::id()));
             std::fs::create_dir_all(&directory)?;
             let path = directory.join("bench.sqlite3");
             let _ = std::fs::remove_file(&path);
@@ -234,7 +254,11 @@ mod tests {
                 let transaction = connection.transaction()?;
                 transaction.execute(
                     "UPDATE tasks SET text = ?1, updated_at = ?2 WHERE id = ?3",
-                    (format!("edited text {index}"), index, format!("t{}", index % 200)),
+                    (
+                        format!("edited text {index}"),
+                        index,
+                        format!("t{}", index % 200),
+                    ),
                 )?;
                 transaction.execute(
                     "INSERT INTO sync_queue (op_id, entity, entity_id, op, payload, created_at) VALUES (?1,'task','t','update','{}',1)",

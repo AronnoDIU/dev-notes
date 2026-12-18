@@ -407,7 +407,11 @@ mod tests {
         assert!(sanitized.ends_with("*"));
     }
 
-    fn task_hits(connection: &rusqlite::Connection, query: &str, profile: Option<&str>) -> Vec<String> {
+    fn task_hits(
+        connection: &rusqlite::Connection,
+        query: &str,
+        profile: Option<&str>,
+    ) -> Vec<String> {
         let sanitized = sanitize_fts_query(query).expect("query");
         let mut ids: Vec<String> = search_connection(connection, &sanitized, profile)
             .expect("search")
@@ -433,7 +437,9 @@ mod tests {
         assert_eq!(task_hits(&connection, "rollout", None), ["a", "b"]);
         // Position/priority/done changes keep the index intact.
         connection
-            .execute_batch("UPDATE tasks SET position = position + 5, priority = 3, done = 1 WHERE id = 'a';")
+            .execute_batch(
+                "UPDATE tasks SET position = position + 5, priority = 3, done = 1 WHERE id = 'a';",
+            )
             .expect("reorder");
         assert_eq!(task_hits(&connection, "rollout", None), ["a", "b"]);
         // Text changes re-index only that task.
@@ -443,15 +449,23 @@ mod tests {
         assert_eq!(task_hits(&connection, "rollout", None), ["b"]);
         assert_eq!(task_hits(&connection, "gamma", None), ["a"]);
         // A title edit leaves task rows alone; moving the note re-scopes them.
-        connection.execute_batch("UPDATE notes SET title = 'Renamed' WHERE id = 'n';").expect("rename");
+        connection
+            .execute_batch("UPDATE notes SET title = 'Renamed' WHERE id = 'n';")
+            .expect("rename");
         assert_eq!(task_hits(&connection, "rollout", Some("p")), ["b"]);
-        connection.execute_batch("UPDATE notes SET profile_id = 'q' WHERE id = 'n';").expect("move");
+        connection
+            .execute_batch("UPDATE notes SET profile_id = 'q' WHERE id = 'n';")
+            .expect("move");
         assert!(task_hits(&connection, "rollout", Some("p")).is_empty());
         assert_eq!(task_hits(&connection, "rollout", Some("q")), ["b"]);
         // Soft and hard deletes drop rows.
-        connection.execute_batch("UPDATE tasks SET deleted_at = 2 WHERE id = 'b';").expect("soft delete");
+        connection
+            .execute_batch("UPDATE tasks SET deleted_at = 2 WHERE id = 'b';")
+            .expect("soft delete");
         assert!(task_hits(&connection, "rollout", None).is_empty());
-        connection.execute_batch("DELETE FROM tasks WHERE id = 'a';").expect("hard delete");
+        connection
+            .execute_batch("DELETE FROM tasks WHERE id = 'a';")
+            .expect("hard delete");
         assert!(task_hits(&connection, "gamma", None).is_empty());
     }
 
@@ -461,16 +475,30 @@ mod tests {
         let connection = database.lock().expect("database lock");
         let trigger = |name: &str| -> String {
             connection
-                .query_row("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = ?1", [name], |row| row.get(0))
+                .query_row(
+                    "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = ?1",
+                    [name],
+                    |row| row.get(0),
+                )
                 .expect("trigger exists")
         };
         let update = trigger("task_search_update");
-        assert!(update.contains("UPDATE OF text, note_id, deleted_at"), "{update}");
-        for name in ["task_search_update", "task_search_delete", "note_search_update"] {
+        assert!(
+            update.contains("UPDATE OF text, note_id, deleted_at"),
+            "{update}"
+        );
+        for name in [
+            "task_search_update",
+            "task_search_delete",
+            "note_search_update",
+        ] {
             let sql = trigger(name);
             // FTS5 cannot index task_id/note_id: deleting by them scans the table.
             assert!(!sql.contains("WHERE task_id ="), "{name}: {sql}");
-            assert!(!sql.contains("task_search WHERE note_id ="), "{name}: {sql}");
+            assert!(
+                !sql.contains("task_search WHERE note_id ="),
+                "{name}: {sql}"
+            );
         }
     }
 
