@@ -373,13 +373,22 @@ export const ChecklistEditor = memo(function ChecklistEditor({
   useLayoutEffect(() => {
     const reduceMotion = prefersReducedMotion();
     const rows = checklistRef.current?.querySelectorAll<HTMLElement>("[data-task-id]") ?? [];
+    const viewport = scrollContainer.current?.getBoundingClientRect();
     const nextPositions = new Map<string, number>();
     rows.forEach((row) => {
       const taskId = row.dataset.taskId;
       if (!taskId) return;
-      const top = row.getBoundingClientRect().top;
+      const rect = row.getBoundingClientRect();
+      const top = rect.top;
       const previousTop = previousPositions.current.get(taskId);
-      if (!reduceMotion && previousTop !== undefined && previousTop !== top) {
+      // Only rows on screen before or after the move animate: overscan rows
+      // would each get a compositing layer for motion nobody sees.
+      const onScreen =
+        !viewport ||
+        [top, previousTop ?? top].some(
+          (edge) => edge + rect.height > viewport.top && edge < viewport.bottom,
+        );
+      if (!reduceMotion && onScreen && previousTop !== undefined && previousTop !== top) {
         row.animate(
           [{ transform: `translateY(${previousTop - top}px)` }, { transform: "translateY(0)" }],
           { duration: motion.durationPanel, easing: motion.easeEnter },
