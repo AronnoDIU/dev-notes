@@ -35,6 +35,20 @@ const releaseBinary = join(root, "src-tauri/target/release/dev-notes");
 
 // ------------------------------------------------------------------ helpers
 
+// Children run in their own process group (detached) so a stop kills the whole
+// tree; track them so an interrupted harness (Ctrl+C, `timeout`) doesn't leave
+// a Vite server holding port 1420 for the next run to measure by mistake.
+const liveChildren = new Set();
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  process.on(signal, () => {
+    for (const child of liveChildren) stopProcess(child);
+    process.exit(128 + (signal === "SIGINT" ? 2 : signal === "SIGTERM" ? 15 : 1));
+  });
+}
+process.on("exit", () => {
+  for (const child of liveChildren) stopProcess(child);
+});
+
 function startProcess(command, commandArgs, env = {}, options = {}) {
   const child = spawn(command, commandArgs, {
     cwd: root,
@@ -50,11 +64,15 @@ function startProcess(command, commandArgs, env = {}, options = {}) {
   };
   child.stdout.on("data", append);
   child.stderr.on("data", append);
+  liveChildren.add(child);
+  child.on("exit", () => liveChildren.delete(child));
   return child;
 }
 
 function stopProcess(child) {
-  if (!child || child.exitCode !== null) return;
+  if (!child) return;
+  liveChildren.delete(child);
+  if (child.exitCode !== null) return;
   try {
     process.kill(-child.pid, "SIGTERM");
   } catch {
@@ -83,6 +101,24 @@ function reports(output, event) {
       }
     })
     .filter((report) => report && report.event === event);
+}
+
+/**
+ * Starts the harness's own Vite on 1420 (the port the debug binary loads).
+ * Never reuses a server that is already there: it may serve another checkout
+ * or stale modules, and the run would silently measure that code instead.
+ */
+async function startOwnVite(env) {
+  if (await urlReady("http://localhost:1420/")) {
+    throw new Error(
+      "port 1420 is already serving (a leftover Vite or `npm run tauri dev`?). " +
+        "Stop it first: the harness must measure the code it starts itself. " +
+        "Find it with: ss -ltnp | grep 1420",
+    );
+  }
+  const vite = startProcess("npx", ["vite", "--port", "1420", "--strictPort"], env);
+  await waitForOutput(vite, /Local:|ready in/u, 30000);
+  return vite;
 }
 
 async function urlReady(url) {
@@ -186,16 +222,12 @@ async function cdpSession(port) {
 }
 
 async function runChrome() {
-  let vite = null;
-  if (!(await urlReady("http://localhost:1420/"))) {
-    vite = startProcess("npx", ["vite", "--port", "1420", "--strictPort"], {
-      VITE_MOCK_TAURI: "1",
-      // The harness needs no live reload; polling avoids exhausting inotify instances.
-      CHOKIDAR_USEPOLLING: "1",
-      CHOKIDAR_INTERVAL: "2000",
-    });
-    await waitForOutput(vite, /Local:|ready in/u, 30000);
-  }
+  const vite = await startOwnVite({
+    VITE_MOCK_TAURI: "1",
+    // The harness needs no live reload; polling avoids exhausting inotify instances.
+    CHOKIDAR_USEPOLLING: "1",
+    CHOKIDAR_INTERVAL: "2000",
+  });
   const port = 9333;
   const scenarios = option("scenarios", "");
   const url = `http://localhost:1420/?devPerf=1&harness=${scenarios}`;
@@ -256,11 +288,7 @@ async function runTauri(kind) {
   if (kind === "release" && (flag("build") || !existsSync(releaseBinary))) buildRelease(env);
   // Dev: run Vite and the debug binary directly (what `tauri dev` does) because
   // the Tauri CLI's file watcher cannot start when inotify instances run out.
-  let vite = null;
-  if (kind === "dev" && !(await urlReady("http://localhost:1420/"))) {
-    vite = startProcess("npx", ["vite", "--port", "1420", "--strictPort"], env);
-    await waitForOutput(vite, /Local:|ready in/u, 30000);
-  }
+  const vite = kind === "dev" ? await startOwnVite(env) : null;
   const child =
     kind === "dev"
       ? startProcess("cargo", ["run", "--quiet"], env, { cwd: join(root, "src-tauri") })
