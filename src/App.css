@@ -135,15 +135,13 @@
   background: var(--raised);
   color: var(--muted);
 }
+/* Pending high-priority count: the high-priority glyph and a number, as quiet
+   metadata (no fill), so it reads as "high priority" rather than "unread". */
 .profile-high-badge {
-  min-width: 20px;
-  height: 18px;
-  display: inline-grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   margin-left: auto;
-  padding: 0 var(--space-1);
-  border-radius: var(--radius-sm);
-  background: var(--danger-subtle);
   color: var(--priority-high);
   font-size: var(--text-xs);
   font-weight: var(--weight-strong);
@@ -560,7 +558,9 @@
   text-underline-offset: 3px;
 }
 
-/* Priority: a dot in a reserved 32 px slot. "None" appears only on hover. */
+/* Priority: a three-bar level glyph in a reserved slot. The number of filled
+   bars carries the level, so it reads without color (WCAG 1.4.1); the color
+   only reinforces it. "None" shows empty bars on hover. */
 .priority-chip {
   width: var(--rail);
   height: var(--hit);
@@ -582,17 +582,24 @@
   clip: rect(0, 0, 0, 0);
 }
 .priority-mark {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: currentColor;
+  --bar-on: currentColor;
+  --bar-off: color-mix(in oklab, currentColor 26%, transparent);
+  --bar-1: var(--bar-off);
+  --bar-2: var(--bar-off);
+  --bar-3: var(--bar-off);
+  flex: none;
+  width: 11px;
+  height: 10px;
+  background:
+    linear-gradient(var(--bar-1), var(--bar-1)) 0 100% / 3px 40% no-repeat,
+    linear-gradient(var(--bar-2), var(--bar-2)) 4px 100% / 3px 70% no-repeat,
+    linear-gradient(var(--bar-3), var(--bar-3)) 8px 100% / 3px 100% no-repeat;
 }
 .priority-0 {
   color: var(--control);
 }
 .priority-0 .priority-mark {
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px currentColor;
+  --bar-off: color-mix(in oklab, currentColor 55%, transparent);
   opacity: 0;
 }
 .task-row:hover .priority-0 .priority-mark,
@@ -602,11 +609,23 @@
 .priority-1 {
   color: var(--priority-low);
 }
+.priority-1 .priority-mark {
+  --bar-1: var(--bar-on);
+}
 .priority-2 {
   color: var(--priority-medium);
 }
+.priority-2 .priority-mark {
+  --bar-1: var(--bar-on);
+  --bar-2: var(--bar-on);
+}
 .priority-3 {
   color: var(--priority-high);
+}
+.priority-3 .priority-mark {
+  --bar-1: var(--bar-on);
+  --bar-2: var(--bar-on);
+  --bar-3: var(--bar-on);
 }
 .task-delete {
   width: var(--rail);

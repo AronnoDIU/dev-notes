@@ -45,11 +45,10 @@ const ProfileTab = memo(function ProfileTab({
       </span>
       <span>{profile.name}</span>
       {pendingHighCount > 0 ? (
-        <span
-          className="profile-high-badge"
-          aria-label={`${pendingHighCount} pending high-priority tasks`}
-        >
-          {pendingHighCount}
+        <span className="profile-high-badge priority-3">
+          <span className="priority-mark" aria-hidden="true" />
+          <span aria-hidden="true">{pendingHighCount}</span>
+          <span className="sr-only">{`, ${pendingHighCount} pending high-priority tasks`}</span>
         </span>
       ) : null}
     </button>
@@ -81,11 +80,10 @@ export const ProfileSwitcher = memo(function ProfileSwitcher({
           </span>
           <span>All notes</span>
           {allPendingHigh > 0 ? (
-            <span
-              className="profile-high-badge"
-              aria-label={`${allPendingHigh} pending high-priority tasks`}
-            >
-              {allPendingHigh}
+            <span className="profile-high-badge priority-3">
+              <span className="priority-mark" aria-hidden="true" />
+              <span aria-hidden="true">{allPendingHigh}</span>
+              <span className="sr-only">{`, ${allPendingHigh} pending high-priority tasks`}</span>
             </span>
           ) : null}
         </button>

@@ -30,7 +30,7 @@ The accent appears only as a **fill**: the daymark, checked checkboxes, switches
 
 ## Layout and geometry
 
-- **No layout shift, ever.** Space for things that appear on hover or state change is reserved: the priority dot and delete button keep their 28 px slots and reveal with `opacity`; the checkbox exists in every row; ghost text is inline decoration.
+- **No layout shift, ever.** Space for things that appear on hover or state change is reserved: the priority glyph and delete button keep their 28 px slots and reveal with `opacity`; the checkbox exists in every row; ghost text is inline decoration.
 - **Task row:** `[32 checkbox][number][text][28 priority][28 delete]`, minimum 36 px, text at 20 px line height so one-line rows are exactly `--row`. The number column width comes from the list's digit count (`--digits`), with tabular figures, so numbers never jiggle as they go from 9 to 10 within a list.
 - **Truncation:** single-line labels (note titles, profile names, select values) truncate with an ellipsis; task text wraps (it is content).
 - **Hierarchy without boxes:** lists are rows on the canvas. Selection is a white surface with a hairline (`--surface` + `inset 0 0 0 1px --line`). Groups that need a container (settings) use one hairline-bordered surface per group, not one card per field.
@@ -70,6 +70,8 @@ Every interactive element has hover, pressed (`:active`, `scale(0.94-0.98)`), `:
 | Select       | Native `<select>` with a drawn chevron; never replaced by a custom listbox.                                                    |
 | Menu         | Surface + hairline + `--radius-lg`, entrance motion, `role="menu"`, first item focused, Up/Down/Home/End, Escape closes.       |
 | Overlay      | Full-panel `role="dialog"`, focus moves in on open and back on close, Escape closes.                                           |
+| Priority     | `.priority-mark`: three bars of rising height; the filled count is the level (1 low, 2 medium, 3 high), so it reads without color (WCAG 1.4.1). The priority color reinforces it. "None" shows empty bars on hover only. |
+| High count   | `.profile-high-badge`: the high-priority glyph plus a number in `--priority-high`, no fill: quiet metadata that explains itself, not an "unread" pill.                                                                   |
 | Toast        | Errors appear at the bottom as a quiet toast with a danger dot and a dismiss button; never over the header.                    |
 | Empty states | Say what to do next: "No notes yet" + "New note".                                                                              |
 
