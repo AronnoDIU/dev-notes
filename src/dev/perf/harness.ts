@@ -394,7 +394,9 @@ async function s5Search(personal: string): Promise<ScenarioResult> {
     await sleep(120);
     let value = "";
     let lastKeystroke = 0;
-    for (const character of "review deploy") {
+    // Two adjacent corpus words: matches hundreds of the 10k seeded tasks.
+    const query = sentence(123).toLowerCase().split(" ").slice(0, 2).join(" ");
+    for (const character of query) {
       value += character;
       lastKeystroke = performance.now();
       setInputValue(input, value);

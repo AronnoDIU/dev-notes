@@ -2,6 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { searchTasks } from "../store/ipc";
 import type { SearchHit } from "../store/types";
 
+// Results must land within ~100 ms of the last keystroke (docs/perf-notes.md).
+// The FTS query costs < 1 ms; stale responses are dropped by request id.
+const SEARCH_DEBOUNCE_MS = 60;
+
 interface SearchOverlayProps {
   currentProfileId: string;
   onClose: () => void;
@@ -39,19 +43,11 @@ export function SearchOverlay({ currentProfileId, onClose, onOpen }: SearchOverl
     }
     setLoading(true);
     const timer = window.setTimeout(() => {
-      const startedAt = performance.now();
       void searchTasks(query, scope === "current" ? currentProfileId : null, currentRequestId)
         .then((response) => {
           if (response.requestId !== requestId.current) return;
           setResults(response.results);
           setSelectedIndex(0);
-          if (import.meta.env.DEV) {
-            console.debug("[DEV_PERF] search.frontend", {
-              inputChars: query.length,
-              results: response.results.length,
-              ipcMs: Number((performance.now() - startedAt).toFixed(3)),
-            });
-          }
         })
         .catch((reason: unknown) => {
           if (currentRequestId === requestId.current && import.meta.env.DEV) {
@@ -61,7 +57,7 @@ export function SearchOverlay({ currentProfileId, onClose, onOpen }: SearchOverl
         .finally(() => {
           if (currentRequestId === requestId.current) setLoading(false);
         });
-    }, 150);
+    }, SEARCH_DEBOUNCE_MS);
     return () => {
       window.clearTimeout(timer);
       if (requestId.current === currentRequestId) requestId.current += 1;
