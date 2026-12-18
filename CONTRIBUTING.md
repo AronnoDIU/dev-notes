@@ -12,7 +12,7 @@ The app has to feel instant inside WebKitGTK under XWayland, which is slower and
 4. **Zero React commits for plain typing.** Editor state lives in ProseMirror. Do not put per-keystroke values in React state or Context.
 5. **Animate only `transform` and `opacity`**, with the motion tokens, and only for what is on screen. Never animate layout, colors, shadows or `all`.
 6. **No `backdrop-filter`, `filter`, blur, `mix-blend-mode` or drop shadows.** Use hairline borders and solid surfaces.
-7. **Never register `beforeunload`.** Merely adding the listener makes WebKitGTK 2.52 throttle `requestAnimationFrame` to ~12 fps app-wide. Use `pagehide` and `visibilitychange`.
+7. **Never register `beforeunload`.** During Stages 1–4, merely adding the listener made WebKitGTK 2.52 throttle `requestAnimationFrame` to ~12 fps app-wide (not reproducible since 2026-12-18; kept as a precaution). Use `pagehide` and `visibilitychange`.
 8. **Generic font families only** (`system-ui`, `sans-serif`, `monospace`). Each named font that is not installed costs a fontconfig search during the first layout: ~350 ms at startup on a machine with 2,000 fonts.
 9. **Long lists stay virtualized.** Keep row geometry fixed, keep the scroll anchor (`virtualLayout.ts`), and FLIP only rows that are on screen.
 10. **No new dependency without a reason.** Note what it adds to the gzipped bundle; `npm run check:bundle` fails past the budget in `scripts/perf/budgets.json`.

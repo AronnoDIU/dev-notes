@@ -141,7 +141,7 @@ What Stage 0 showed already done: zero IPC on the keystroke path (local suggesti
 
 All other scenarios are unchanged within noise (typing key-to-paint p95 16–19 ms at 10/200/1000 tasks, frame max ≤ 24 ms everywhere). Full table: `docs/perf-results/stage1/tauri-release.json`.
 
-### Finding: `beforeunload` throttles WebKitGTK to ~12 fps
+### Finding: `beforeunload` throttles WebKitGTK to ~12 fps (did not reproduce on 2026-12-18; see Known issues)
 
 The first Stage 1 build ran every note-view scenario at an **80 ms rAF cadence** (S9 scroll p50 80 ms) while the settings overlay stayed at 16 ms. A baseline binary under the same desktop conditions measured 16 ms, so it was the code. Bisecting the new page-lifecycle listeners: with `pagehide` + `visibilitychange` alone, S9 is at 16 ms; **adding a `beforeunload` listener alone brings back the 80 ms cadence.** The save flush therefore uses only `pagehide`, `visibilitychange` and the panel's own slide-out event. This is a hard rule in CONTRIBUTING.
 
@@ -379,18 +379,18 @@ WebKitGTK/XWayland is **not** the ceiling for the budgets: all of them are met i
 
 ### Known issues
 
-1. **Tauri dev builds run at an 80 ms rAF cadence today** (S9 p50 80 ms, typing p95 80–85 ms), while the same scenarios in release hold 16/17 ms. This is environmental:
-   - The Stage 0 baseline commit, rebuilt today, shows the same 80 ms in dev, so it isn't our code.
-   - No `beforeunload`/`unload` listener is registered (checked with a registration probe).
-   - `document.hasFocus()` is false in fast and slow runs alike.
-   - Release, which users run, is unaffected. Cause not found within the time box; the next suspect is the `http://localhost:1420` dev origin (Vite) versus the release custom protocol.
+1. **Dev-build 80 ms cadence: no longer reproduces; cause narrowed, not proven** (investigated 2026-12-18 after the final report):
+   - The full dev suite now runs at 16/17 ms p50/p95 in every scenario (S1 typing p95 17 ms, S9 p50 16 ms).
+   - **Harness flaw found and fixed.** Dev and Chrome runs reused _any_ server already on port 1420 instead of starting their own Vite, and children spawned in their own process group survived an interrupted run (Ctrl+C, `timeout`). Proof: with a second checkout's Vite on 1420, `--scenarios S9` ran that checkout's baked-in S3. The harness now refuses to start when 1420 is taken, and kills its children on SIGINT/SIGTERM/SIGHUP (port verified free after an interrupt). The earlier slow dev runs, including the "baseline commit rebuilt today", may have measured a leftover server's frontend.
+   - **The `beforeunload` trigger does not reproduce today.** A page with only a `beforeunload` listener added ran S9 at 16 ms. So the 80 ms throttle needs some other condition that held during Stages 1–4 and no longer does. The CONTRIBUTING rule stays as a cheap precaution.
+   - Release, which users run, was never affected.
 2. **S11 in the full harness run is 36–38 ms p95** (Stage 2: 25 ms; S11-only runs: 29–35 ms). It's within the 50 ms budget but higher since the restyle; earlier scenarios in the same run leave more state behind.
 3. **The S6 window-level change frame (~80 ms)** comes from the window manager and is accepted.
 4. **Untested:** 125/150/200% desktop scales (only 100% and app-level `GDK_SCALE=2` were tested) and a physical-keyboard trace (S1 uses ProseMirror's input path).
 
 ### Next steps (prioritized)
 
-1. Find the dev-build 80 ms cadence (dev origin and Vite client hypothesis) so dev numbers are representative again.
+1. If dev runs ever slow to 80 ms again, check `ss -ltnp | grep 1420` and the WebKit page throttling state first; the trigger is still unknown.
 2. Bring S11 back to ~25 ms: profile the insert with the phase probe in the full run.
 3. Test at real 125/150% desktop scale when convenient.
 4. Re-render only changed rows on scroll (S9 commits about 450 per run in dev; frames are within budget, so this is optional).
