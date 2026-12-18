@@ -71,12 +71,23 @@ const TaskRow = memo(function TaskRow({
     return () => observer.disconnect();
   }, [onRowHeight, task.id]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!editorState.active) return;
-    const frame = window.requestAnimationFrame(() => {
-      taskRowRef.current?.querySelector<HTMLElement>(".ProseMirror")?.focus();
-    });
-    return () => window.cancelAnimationFrame(frame);
+    // Focus after this commit settles (a microtask, so StrictMode's simulated
+    // remount and TipTap's view attachment are done) but before the next paint.
+    let cancelled = false;
+    let frame = 0;
+    const focusEditor = () => {
+      if (cancelled) return;
+      const editable = taskRowRef.current?.querySelector<HTMLElement>(".ProseMirror");
+      if (editable) editable.focus({ preventScroll: true });
+      else frame = window.requestAnimationFrame(focusEditor);
+    };
+    queueMicrotask(focusEditor);
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(frame);
+    };
   }, [editorState.active]);
 
   return (
