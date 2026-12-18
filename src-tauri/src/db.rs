@@ -116,6 +116,7 @@ impl Database {
         const MIGRATIONS: &[&str] = &[
             include_str!("../migrations/0001_init.sql"),
             include_str!("../migrations/0002_phase_2.sql"),
+            include_str!("../migrations/0003_fts_rowid_triggers.sql"),
         ];
         connection.pragma_update(None, "foreign_keys", "ON")?;
         let current_version: i64 =
@@ -263,7 +264,7 @@ mod tests {
         let database = Database::in_memory()?;
         let connection = database.lock()?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        assert_eq!(version, 2);
+        assert_eq!(version, 3);
         let foreign_keys_enabled: bool =
             connection.pragma_query_value(None, "foreign_keys", |row| row.get(0))?;
         assert!(foreign_keys_enabled);
