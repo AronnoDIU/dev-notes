@@ -1,10 +1,13 @@
 name: Snap
 
-# Builds the snap on every version tag and on demand; publishes to the Snap
-# Store when "publish" is chosen or for a version tag. Publishing needs the
-# SNAPCRAFT_LOGIN_FILE secret (from `snapcraft export-login`).
+# Every push to main (and every v* tag) builds the snap and publishes it to the
+# Snap Store's stable channel. A manual run can pick another channel or build
+# without publishing. Publishing needs the SNAPCRAFT_LOGIN_FILE secret (from
+# `snapcraft export-login`).
 on:
   push:
+    branches:
+      - main
     tags:
       - "v*"
   workflow_dispatch:
@@ -12,11 +15,11 @@ on:
       publish:
         description: "Upload to the Snap Store"
         type: boolean
-        default: false
+        default: true
       channel:
         description: "Snap Store channel"
         type: choice
-        default: edge
+        default: stable
         options: [stable, candidate, beta, edge]
 
 concurrency:
@@ -45,7 +48,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish to the Snap Store
-        if: inputs.publish || startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' || inputs.publish
         uses: snapcore/action-publish@v1
         env:
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_LOGIN_FILE }}
