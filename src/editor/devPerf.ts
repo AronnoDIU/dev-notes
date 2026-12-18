@@ -19,6 +19,7 @@ interface Capture {
   lastFrame: number | null;
   rafHandle: number;
   ipc: Record<string, number>;
+  ipcMs: Record<string, number[]>;
   transactions: number;
   decorationBuilds: Record<string, number>;
   commits: Record<string, number>;
@@ -41,6 +42,8 @@ export interface CaptureReport {
   interactions: Record<string, LatencyStats>;
   ipc: Record<string, number>;
   ipcTotal: number;
+  /** Round-trip time per IPC command (invoke to promise settlement). */
+  ipcMs: Record<string, LatencyStats>;
   transactions: number;
   decorationBuilds: Record<string, number>;
   commits: Record<string, number>;
@@ -118,9 +121,10 @@ export function recordIpcInvocation(command: string) {
   if (capture && !capture.paused) increment(capture.ipc, command);
 }
 
-export function recordIpcResponse(command: string) {
+export function recordIpcResponse(command: string, startedAt: number) {
   if (!BUILD_ENABLED || !devPerfEnabled || command === "dev_perf_report") return;
   const now = performance.now();
+  if (capture && !capture.paused) (capture.ipcMs[command] ??= []).push(now - startedAt);
   ipcResponses.push({ label: `ipc-callback:${command}`, start: now, end: now });
   if (ipcResponses.length > 200) ipcResponses.splice(0, ipcResponses.length - 200);
 }
@@ -208,6 +212,7 @@ function beginCapture(label: string) {
     lastFrame: null,
     rafHandle: 0,
     ipc: {},
+    ipcMs: {},
     transactions: 0,
     decorationBuilds: {},
     commits: {},
@@ -245,6 +250,9 @@ function endCapture(): CaptureReport | null {
     ),
     ipc: current.ipc,
     ipcTotal: sum(current.ipc),
+    ipcMs: Object.fromEntries(
+      Object.entries(current.ipcMs).map(([command, values]) => [command, latencyStats(values)]),
+    ),
     transactions: current.transactions,
     decorationBuilds: current.decorationBuilds,
     commits: current.commits,

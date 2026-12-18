@@ -391,6 +391,12 @@ function printResult(result) {
     console.log(`    latency ${interactions}`);
     if (row.perCharacter) console.log(`    per char ${JSON.stringify(row.perCharacter)}`);
     if (Object.keys(row.ipc).length) console.log(`    ipc ${JSON.stringify(row.ipc)}`);
+    if (row.ipcMs && Object.keys(row.ipcMs).length) {
+      const timing = Object.entries(row.ipcMs).map(
+        ([command, stats]) => `${command}:${stats.p50Ms}/${stats.p95Ms}/${stats.maxMs}`,
+      );
+      console.log(`    ipc ms p50/p95/max ${timing.join(" ")}`);
+    }
     if (Object.keys(row.commits).length) console.log(`    commits ${JSON.stringify(row.commits)}`);
     if (row.longTasks.count)
       console.log(

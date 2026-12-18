@@ -523,6 +523,62 @@ async function s11EnterNewTask(personal: string): Promise<ScenarioResult> {
   return result;
 }
 
+/** Micro-benchmark: cost of building a TipTap editor vs swapping its content. */
+async function e1EditorCosts(): Promise<ScenarioResult> {
+  const [{ Editor }, { default: StarterKit }, { GhostText }, { Spellcheck }, { EditorState }] =
+    await Promise.all([
+      import("@tiptap/core"),
+      import("@tiptap/starter-kit"),
+      import("../../editor/extensions/ghostText"),
+      import("../../editor/extensions/spellcheck"),
+      import("@tiptap/pm/state"),
+    ]);
+  const host = document.createElement("div");
+  host.style.cssText = "position:fixed;left:-9999px;top:0;width:300px";
+  document.body.append(host);
+  const extensions = () => [StarterKit, GhostText, Spellcheck];
+  perf().begin("E1 editor costs");
+  const create: number[] = [];
+  const destroy: number[] = [];
+  for (let index = 0; index < 20; index += 1) {
+    const element = document.createElement("div");
+    host.append(element);
+    let started = performance.now();
+    const editor = new Editor({ element, extensions: extensions(), content: sentence(index) });
+    editor.view.dom.getBoundingClientRect(); // include style/layout of the new DOM.
+    create.push(performance.now() - started);
+    started = performance.now();
+    editor.destroy();
+    destroy.push(performance.now() - started);
+    element.remove();
+    await nextFrame();
+  }
+  const live = new Editor({ element: host, extensions: extensions(), content: "" });
+  const swap: number[] = [];
+  for (let index = 0; index < 20; index += 1) {
+    const started = performance.now();
+    const doc = live.schema.nodeFromJSON({
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: sentence(index) }] }],
+    });
+    live.view.updateState(EditorState.create({ doc, plugins: live.state.plugins }));
+    live.view.dom.getBoundingClientRect();
+    swap.push(performance.now() - started);
+    await nextFrame();
+  }
+  live.destroy();
+  host.remove();
+  const average = (values: number[]) =>
+    (values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(2);
+  return finish("E1 editor create vs state swap", {
+    notes: [
+      `create+layout avg ${average(create)} ms (max ${Math.max(...create).toFixed(1)})`,
+      `destroy avg ${average(destroy)} ms`,
+      `state swap+layout avg ${average(swap)} ms (max ${Math.max(...swap).toFixed(1)})`,
+    ],
+  });
+}
+
 export async function runHarness(options: HarnessOptions = {}): Promise<HarnessResult> {
   const errors: string[] = [];
   const results: ScenarioResult[] = [];
@@ -544,6 +600,7 @@ export async function runHarness(options: HarnessOptions = {}): Promise<HarnessR
     ["S8", () => s8Resize()],
     ["S9", () => s9Scroll(personal.name)],
     ["S11", () => s11EnterNewTask(personal.name)],
+    ["E1", () => e1EditorCosts()],
   ];
   for (const [id, step] of steps) {
     if (!wanted(id)) continue;
