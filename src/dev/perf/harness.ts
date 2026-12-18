@@ -1,3 +1,4 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
 // Dev-only scripted performance harness. It seeds a fixture through the normal
 // IPC commands (mock backend in Chrome, real SQLite in Tauri), then drives the
 // real DOM through scenarios S1-S9 and reports frame pacing, interaction
@@ -490,9 +491,18 @@ async function s7HideShow(): Promise<ScenarioResult[]> {
   const out = finish("S7 hide (slide out)");
   await sleep(500);
   perf().begin("S7 slide in");
-  await invoke("show_panel");
+  const tauri = isTauri();
+  const shown = new Promise<boolean>((resolve) => {
+    if (!tauri) return resolve(true);
+    void getCurrentWindow()
+      .listen("panel-slide-in", () => resolve(true))
+      .then((unlisten) => window.setTimeout(() => (unlisten(), resolve(false)), 2000));
+  });
+  // In Tauri, click the real handle page; the mock has no handle window.
+  await invoke(tauri ? "dev_perf_click_handle" : "show_panel");
+  if (!(await shown)) throw new Error("Clicking the handle did not show the panel");
   await sleep(600);
-  const into = finish("S7 show (slide in)");
+  const into = finish(tauri ? "S7 show via handle (slide in)" : "S7 show (slide in)");
   return [out, into];
 }
 

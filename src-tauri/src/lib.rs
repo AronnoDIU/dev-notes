@@ -40,6 +40,19 @@ fn dev_perf_resize(app: AppHandle, width: f64, height: f64) -> Result<(), String
         .map_err(|error| error.to_string())
 }
 
+/// Dev-only: clicks the button inside the handle window's own page, so the perf
+/// harness exercises the real show-via-handle path (scenario S7).
+#[tauri::command]
+fn dev_perf_click_handle(app: AppHandle) -> Result<(), String> {
+    if !dev_perf_enabled() {
+        return Err("dev_perf_click_handle is only available in perf builds".into());
+    }
+    app.get_webview_window("handle")
+        .ok_or_else(|| "The handle window is missing".to_string())?
+        .eval("document.querySelector('button.handle').click()")
+        .map_err(|error| error.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     tauri::Builder::default()
@@ -123,6 +136,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             search::get_profile_pending_high_counts,
             dev_perf_report,
             dev_perf_resize,
+            dev_perf_click_handle,
             window::set_window_title,
             window::get_window_state,
             window::save_window_state,
