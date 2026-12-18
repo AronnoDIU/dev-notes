@@ -1,0 +1,335 @@
+{
+  "runtime": "tauri-release startup {}",
+  "startupSamples": [
+    {
+      "run": 0,
+      "kind": "fresh-data",
+      "processToFirstPaintMs": 660,
+      "processToInteractiveMs": 671,
+      "processToWebviewOriginMs": 433,
+      "visibleUnpaintedMs": 84,
+      "webview": {
+        "contentInDomMs": 42,
+        "firstPaintMs": 227,
+        "mainThreadBusiestGapBeforeFirstPaintMs": 21,
+        "timerTicksBeforeFirstPaint": 21,
+        "firstLayoutMs": 90
+      },
+      "memory": [
+        {
+          "pid": 485966,
+          "name": "dev-notes",
+          "cpuSeconds": 0.26,
+          "rssMb": 233.4,
+          "pssMb": 83.1
+        },
+        {
+          "pid": 485981,
+          "name": "WebKitNetworkPr",
+          "cpuSeconds": 0.01,
+          "rssMb": 51.8,
+          "pssMb": 14.2
+        },
+        {
+          "pid": 485995,
+          "name": "WebKitWebProces",
+          "cpuSeconds": 0.39,
+          "rssMb": 255.8,
+          "pssMb": 114.5
+        },
+        {
+          "pid": 486001,
+          "name": "WebKitWebProces",
+          "cpuSeconds": 0.15,
+          "rssMb": 200.6,
+          "pssMb": 63.9
+        },
+        {
+          "pid": 486080,
+          "name": "bwrap",
+          "cpuSeconds": 0,
+          "rssMb": 2.3,
+          "pssMb": 0.2
+        },
+        {
+          "pid": 486081,
+          "name": "bwrap",
+          "cpuSeconds": 0,
+          "rssMb": 1.5,
+          "pssMb": 0.3
+        },
+        {
+          "pid": 486083,
+          "name": "glycin-image-rs",
+          "cpuSeconds": 0,
+          "rssMb": 6.4,
+          "pssMb": 4.1
+        }
+      ]
+    },
+    {
+      "run": 1,
+      "kind": "warm",
+      "processToFirstPaintMs": 675,
+      "processToInteractiveMs": 691,
+      "processToWebviewOriginMs": 394,
+      "visibleUnpaintedMs": 103,
+      "webview": {
+        "contentInDomMs": 43,
+        "firstPaintMs": 281,
+        "mainThreadBusiestGapBeforeFirstPaintMs": 142,
+        "timerTicksBeforeFirstPaint": 12,
+        "firstLayoutMs": 91
+      },
+      "memory": [
+        {
+          "pid": 486157,
+          "name": "dev-notes",
+          "cpuSeconds": 0.34,
+          "rssMb": 290.7,
+          "pssMb": 139.3
+        },
+        {
+          "pid": 486173,
+          "name": "WebKitNetworkPr",
+          "cpuSeconds": 0.01,
+          "rssMb": 51.8,
+          "pssMb": 14.1
+        },
+        {
+          "pid": 486187,
+          "name": "WebKitWebProces",
+          "cpuSeconds": 0.47,
+          "rssMb": 273.6,
+          "pssMb": 130.3
+        },
+        {
+          "pid": 486193,
+          "name": "WebKitWebProces",
+          "cpuSeconds": 0.15,
+          "rssMb": 200.5,
+          "pssMb": 63.9
+        },
+        {
+          "pid": 486274,
+          "name": "bwrap",
+          "cpuSeconds": 0,
+          "rssMb": 2.3,
+          "pssMb": 0.2
+        },
+        {
+          "pid": 486275,
+          "name": "bwrap",
+          "cpuSeconds": 0,
+          "rssMb": 1.5,
+          "pssMb": 0.3
+        },
+        {
+          "pid": 486276,
+          "name": "glycin-image-rs",
+          "cpuSeconds": 0,
+          "rssMb": 6.4,
+          "pssMb": 4.1
+        }
+      ]
+    },
+    {
+      "run": 2,
+      "kind": "warm",
+      "processToFirstPaintMs": 695,
+      "processToInteractiveMs": 698,
+      "processToWebviewOriginMs": 410,
+      "visibleUnpaintedMs": 111,
+      "webview": {
+        "contentInDomMs": 40,
+        "firstPaintMs": 285,
+        "mainThreadBusiestGapBeforeFirstPaintMs": 151,
+        "timerTicksBeforeFirstPaint": 12,
+        "firstLayoutMs": 90
+      },
+      "memory": [
+        {
+          "pid": 486348,
+          "name": "dev-notes",
+          "cpuSeconds": 0.36,
+          "rssMb": 291,
+          "pssMb": 139.6
+        },
+        {
+          "pid": 486362,
+          "name": "WebKitNetworkPr",
+          "cpuSeconds": 0.02,
+          "rssMb": 51.7,
+          "pssMb": 14.2
+        },
+        {
+          "pid": 486376,
+          "name": "WebKitWebProces",
+          "cpuSeconds": 0.47,
+          "rssMb": 271.2,
+          "pssMb": 130.7
+        },
+        {
+          "pid": 486382,
+          "name": "WebKitWebProces",
+          "cpuSeconds": 0.14,
+          "rssMb": 198.5,
+          "pssMb": 63.7
+        },
+        {
+          "pid": 486461,
+          "name": "bwrap",
+          "cpuSeconds": 0,
+          "rssMb": 2.3,
+          "pssMb": 0.2
+        },
+        {
+          "pid": 486462,
+          "name": "bwrap",
+          "cpuSeconds": 0,
+          "rssMb": 1.5,
+          "pssMb": 0.3
+        },
+        {
+          "pid": 486463,
+          "name": "glycin-image-rs",
+          "cpuSeconds": 0,
+          "rssMb": 6.5,
+          "pssMb": 4.2
+        }
+      ]
+    },
+    {
+      "run": 3,
+      "kind": "warm",
+      "processToFirstPaintMs": 699,
+      "processToInteractiveMs": 713,
+      "processToWebviewOriginMs": 409,
+      "visibleUnpaintedMs": 98,
+      "webview": {
+        "contentInDomMs": 43,
+        "firstPaintMs": 290,
+        "mainThreadBusiestGapBeforeFirstPaintMs": 90,
+        "timerTicksBeforeFirstPaint": 11,
+        "firstLayoutMs": 92
+      },
+      "memory": [
+        {
+          "pid": 486530,
+          "name": "dev-notes",
+          "cpuSeconds": 0.35,
+          "rssMb": 290.7,
+          "pssMb": 139.3
+        },
+        {
+          "pid": 486544,
+          "name": "WebKitNetworkPr",
+          "cpuSeconds": 0.01,
+          "rssMb": 51.7,
+          "pssMb": 14.1
+        },
+        {
+          "pid": 486560,
+          "name": "WebKitWebProces",
+          "cpuSeconds": 0.47,
+          "rssMb": 274.3,
+          "pssMb": 128.7
+        },
+        {
+          "pid": 486566,
+          "name": "WebKitWebProces",
+          "cpuSeconds": 0.16,
+          "rssMb": 203.3,
+          "pssMb": 64.1
+        },
+        {
+          "pid": 486641,
+          "name": "bwrap",
+          "cpuSeconds": 0,
+          "rssMb": 2.3,
+          "pssMb": 0.2
+        },
+        {
+          "pid": 486642,
+          "name": "bwrap",
+          "cpuSeconds": 0,
+          "rssMb": 1.5,
+          "pssMb": 0.3
+        },
+        {
+          "pid": 486645,
+          "name": "glycin-image-rs",
+          "cpuSeconds": 0,
+          "rssMb": 6.6,
+          "pssMb": 4.3
+        }
+      ]
+    },
+    {
+      "run": 4,
+      "kind": "warm",
+      "processToFirstPaintMs": 689,
+      "processToInteractiveMs": 704,
+      "processToWebviewOriginMs": 405,
+      "visibleUnpaintedMs": 109,
+      "webview": {
+        "contentInDomMs": 41,
+        "firstPaintMs": 284,
+        "mainThreadBusiestGapBeforeFirstPaintMs": 133,
+        "timerTicksBeforeFirstPaint": 13,
+        "firstLayoutMs": 90
+      },
+      "memory": [
+        {
+          "pid": 486696,
+          "name": "dev-notes",
+          "cpuSeconds": 0.35,
+          "rssMb": 290.6,
+          "pssMb": 138.9
+        },
+        {
+          "pid": 486710,
+          "name": "WebKitNetworkPr",
+          "cpuSeconds": 0.01,
+          "rssMb": 51.8,
+          "pssMb": 14.1
+        },
+        {
+          "pid": 486722,
+          "name": "WebKitWebProces",
+          "cpuSeconds": 0.48,
+          "rssMb": 275.9,
+          "pssMb": 130
+        },
+        {
+          "pid": 486728,
+          "name": "WebKitWebProces",
+          "cpuSeconds": 0.15,
+          "rssMb": 204.4,
+          "pssMb": 64.3
+        },
+        {
+          "pid": 486810,
+          "name": "bwrap",
+          "cpuSeconds": 0,
+          "rssMb": 2.3,
+          "pssMb": 0.2
+        },
+        {
+          "pid": 486812,
+          "name": "bwrap",
+          "cpuSeconds": 0,
+          "rssMb": 1.5,
+          "pssMb": 0.3
+        },
+        {
+          "pid": 486813,
+          "name": "glycin-image-rs",
+          "cpuSeconds": 0,
+          "rssMb": 6.3,
+          "pssMb": 4.1
+        }
+      ]
+    }
+  ]
+}

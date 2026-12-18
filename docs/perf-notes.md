@@ -12,7 +12,7 @@ Dedicated performance and design-quality pass, started 2026-12-18. Every change 
 | `npm run perf:tauri-release` | Release binary built with `VITE_DEV_PERF=1` (add `--build` to rebuild, `--env KEY=1` for WebKit flags) |
 | `npm run perf:startup`       | S10: release cold/warm start and idle RAM (PSS from `/proc/*/smaps_rollup`)                            |
 
-Add `--check` to fail on the budgets in `scripts/perf/budgets.json`, `--json <file>` to save raw results, `--scenarios S1,S5` to run a subset.
+Add `--check` to fail on the budgets in `scripts/perf/budgets.json`, `--json <file>` to save raw results, `--scenarios S1,S5` to run a subset, `--verbose` to echo the app's output. `node scripts/perf/run.mjs check <file>` applies the budgets to saved results; `npm run check:bundle` checks gzipped bundle sizes (CI).
 
 The instrumentation (`src/editor/devPerf.ts`, `src/dev/perf/*`, `src/dev/mock*`) is enabled only when `import.meta.env.DEV` is true or the build sets `VITE_DEV_PERF=1`, and at runtime only with `?devPerf=1` (or `VITE_DEV_PERF=1`). In a normal production build every hook body is behind a compile-time `false` and the harness, mock and startup modules are never imported.
 
@@ -201,11 +201,11 @@ S7 slide-in shows one 25–50 ms frame in most runs. Bisect: today's HEAD, HEAD 
 
 **The budgets are met in the release build on WebKitGTK, so the Electron spike was skipped (as the brief specifies).** With defaults, every S1–S11 scenario has frame p95 ≤ 17 ms, no long tasks, and key-to-paint p95 ≤ 26 ms (`docs/perf-results/stage3/tauri-release-defaults.json`). Where WebKitGTK/XWayland is the ceiling, it is in three specific places, each measured:
 
-| Engine/WM ceiling                                    | Evidence                                                                                                                      | What we did                                                                                   |
-| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| rAF/compositing paced at 60 Hz on a 74.84 Hz display | Tauri frame p50 16 ms in every scenario; Chrome on the same display 13.3 ms. Against 60 Hz, WebKit drops essentially nothing. | Nothing app-side can change it. Accepted: one 60 Hz frame of latency at worst.                |
-| First frame of a newly shown overlay                 | First settings open: commit 2 ms, layout 1 ms, then **97 ms idle wait** for the frame; second open 4 ms; Chrome 6–8 ms.       | Idle pre-warm (Stage 2): 25 ms.                                                               |
-| First frame after re-mapping the X11 panel           | 25–50 ms frame right after `show()`, on every build including a rebuild of the Stage 1 commit.                                | Slide-in starts two frames after the show: motion frames max 17–23 ms, 0 dropped over 6 runs. |
+| Engine/WM ceiling                                    | Evidence                                                                                                                      | What we did                                                                                         |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| rAF/compositing paced at 60 Hz on a 74.84 Hz display | Tauri frame p50 16 ms in every scenario; Chrome on the same display 13.3 ms. Against 60 Hz, WebKit drops essentially nothing. | Nothing app-side can change it. Accepted: one 60 Hz frame of latency at worst.                      |
+| First frame of a newly shown overlay                 | First settings open: commit 2 ms, layout 1 ms, then **97 ms idle wait** for the frame; second open 4 ms; Chrome 6–8 ms.       | Not the engine after all: fontconfig lookups (below). Generic fonts: 18–19 / 35–38 ms, no pre-warm. |
+| First frame after re-mapping the X11 panel           | 25–50 ms frame right after `show()`, on every build including a rebuild of the Stage 1 commit.                                | Slide-in starts two frames after the show: motion frames max 17–23 ms, 0 dropped over 6 runs.       |
 
 ### Mitigations measured
 
@@ -229,6 +229,161 @@ Warm start to interactive was **1.06–1.13 s** (budget 1.0 s). A main-thread pr
 | **Adopted:** `system-ui, sans-serif` + generic serif/mono | 160–163 ms   | **650–692 ms**           |
 
 `system-ui` costs ~70 ms but keeps the UI in the GNOME UI font (Ubuntu), which is what the old stack resolved to; screenshots before/after show identical text. **Cold start now meets the 1.0 s budget.** The rest (~410 ms before the webview's JS runs) is GTK init and spawning the WebKit processes.
+
+---
+
+## Stage 4: design system, motion and craft
+
+The design system is documented in [design-system.md](design-system.md). Perf-relevant results:
+
+| Change (commit)                                                                          | Metric                                                          | Before                        | After                                   |
+| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------- | --------------------------------------- |
+| One panel stylesheet on tokens (`feat(design): restyle the panel…`)                      | CSS (gz, Vite)                                                  | 5.16 KB                       | **4.53 KB** (after later cleanup)       |
+|                                                                                          | S1/S2/S3/S9 release                                             | within budget                 | unchanged                               |
+| FLIP only for on-screen rows (`perf: animate only on-screen rows…`)                      | S11 release p50/p95, dropped frames (after the restyle)         | 22–29 / 35–41 ms, 2–3 dropped | 21–24 / 29–35 ms, 0–1 dropped           |
+| Panel mapped after first render, canvas-colored window (`feat(window): show the panel…`) | window visible before its first painted frame                   | **353–362 ms, white**         | **78–118 ms, canvas color**             |
+| Handle: tokens, fade-in on show (`feat(window): handle fades in…`)                       | handle JS / CSS (gz)                                            | 0.15 / 0.31 KB                | 0.23 / 0.43 KB                          |
+| Scroll anchoring (`fix(list): keep the visible row still…`, Stage 5)                     | first visible row drift after jumping into unmeasured rows (S9) | **959 px** (≈25 rows)         | **0.3 px** Chrome, **0.9 px** WebKitGTK |
+
+The S11 regression after the restyle had no slow JavaScript (no span over 16 ms). Removing `contain` on rows, the done-text transition, and the row icons did not help (A/B, 3 runs each). The cause was the shorter 36 px rows: more overscan rows got mounted, and FLIP animated each of them, giving each its own compositing layer.
+
+The S6 window-level change (always-on-top ↔ desktop) still produces one ~80 ms frame. A pre-redesign build shows the same frame today, so it's the window manager's restack under XWayland (Stage 3), not CSS.
+
+## Stage 5: guardrails
+
+- **Budgets that work.** `--check` compared whole-millisecond frame stats with 16.7 ms, so every on-time 60 Hz frame (reported as 17) failed. The budget is now 17.5 ms. Slides are judged on their motion-only frames, and S11 has a budget. Check: the Stage 4 and final release results pass, and the Stage 2 results still fail on their two known misses (S7 slide-in drop, S8 p95 18 ms).
+- **Bundle budget in CI.** `scripts/perf/check-bundle.mjs` fails when a gzipped entry grows past `budgets.json` (main.js 205 KB, main.css 4.7 KB, total 211 KB, about 5% headroom) or when a sourcemap ships.
+- **CI** runs lint, tests, Prettier, the build and the bundle check, then cargo fmt, cargo tests and clippy, and a release build (`cargo build --release --features tauri/custom-protocol`; the Tauri CLI's watcher hits EMFILE on this machine). `cargo fmt --check` was failing on code from Stages 1–4; fixed (`style: cargo fmt`).
+- **New unit tests** (54 → 63): `KeyedDebounce` (coalescing, independent keys, flush writes once, cancel), FLIP offsets (moved, unmoved, new, off-screen, entering), and scroll anchoring (keeps the visible row still while the estimate moves). The harness S9 fails if the anchor moves more than 2 px. Already covered before: suggestion engine, spell cache, decoration mapping, changed-paragraph detection, WCAG contrast of every text token.
+- **CONTRIBUTING.md**: ten performance rules, each from a measured regression, and how to run the harness.
+
+---
+
+## Final report (2026-12-18)
+
+### Before/after, S1–S11
+
+Before is the Stage 0 baseline (`docs/perf-results/baseline/`), after is `docs/perf-results/final/`. Release builds are what users run. Tauri frame times are paced at 60 Hz by WebKitGTK. Chrome runs at the display's 74.84 Hz (13.3 ms). React commit counts exist only in dev builds. IPC per character applies to S1 only.
+
+#### Tauri release
+
+| Scenario                            | Frame p50/p95/p99 ms (before → after) | Dropped | Key-to-paint p95 ms (worst) | IPC/char      | Commits/char |
+| ----------------------------------- | ------------------------------------- | ------- | --------------------------- | ------------- | ------------ |
+| S1 typing (10 tasks)                | 16/17/17 → 16/17/17                   | 0 → 0   | 17 → 17                     | 0.01 → 0.01   | 0 → 0        |
+| S1 typing (200 tasks)               | 16/17/17 → 16/17/17                   | 0 → 0   | 17 → 17                     | 0.005 → 0.005 | 0 → 0        |
+| S1 typing (1000 tasks)              | 16/17/17 → 16/17/17                   | 0 → 0   | 18 → 17                     | 0.005 → 0.005 | 0 → 0        |
+| S2 checkbox toggle (200 tasks)      | 16/17/17 → 16/17/17                   | 0 → 0   | 17 → 17                     | – → –         | – → –        |
+| S3 priority change (200 tasks)      | 16/17/17 → 16/17/17                   | 0 → 0   | 14 → 14                     | – → –         | – → –        |
+| S4 profile switch + All view        | 16/17/17 → 16/17/17                   | 0 → 0   | 17 → 17                     | – → –         | – → –        |
+| S5 Ctrl+K search (10k corpus)       | 16/17/17 → 16/17/17                   | 0 → 0   | 186 → 89                    | – → –         | – → –        |
+| S6 settings open/change/close       | 16/17/17 → 16/17/17                   | 0 → 0   | 91 → 18                     | – → –         | – → –        |
+| S7 hide (slide out)                 | 16/21/21 → 16/16/16                   | 0 → 0   | – → –                       | – → –         | – → –        |
+| S7 show via handle (slide in)       | 16/17/17 → 16/17/17                   | 0 → 0   | – → –                       | – → –         | – → –        |
+| S8 resize (GTK set_size per frame)  | 13/16/18 → 12/16/17                   | 0 → 0   | – → –                       | – → –         | – → –        |
+| S9 scroll (1000 tasks)              | 16/17/17 → 16/17/17                   | 0 → 0   | – → –                       | – → –         | – → –        |
+| S11 Enter inserts task (1000 tasks) | – → 16/17/17                          | – → 0   | – → 38                      | – → –         | – → –        |
+
+#### Tauri dev
+
+| Scenario                            | Frame p50/p95/p99 ms (before → after) | Dropped | Key-to-paint p95 ms (worst) | IPC/char      | Commits/char |
+| ----------------------------------- | ------------------------------------- | ------- | --------------------------- | ------------- | ------------ |
+| S1 typing (10 tasks)                | 16/17/17 → 51/80/81                   | 0 → 82  | 17 → 85                     | 0.01 → 0.01   | 0.05 → 0.04  |
+| S1 typing (200 tasks)               | 16/17/17 → 53/80/81                   | 0 → 39  | 17 → 82                     | 0.005 → 0.005 | 0.08 → 0.05  |
+| S1 typing (1000 tasks)              | 16/17/17 → 53/80/81                   | 0 → 39  | 17 → 83                     | 0.005 → 0.005 | 0.08 → 0.05  |
+| S2 checkbox toggle (200 tasks)      | 16/17/18 → 16/80/80                   | 0 → 176 | 23 → 63                     | – → –         | – → –        |
+| S3 priority change (200 tasks)      | 16/17/17 → 16/70/80                   | 0 → 20  | 14 → 16                     | – → –         | – → –        |
+| S4 profile switch + All view        | 16/17/17 → 16/79/80                   | 1 → 63  | 18 → 76                     | – → –         | – → –        |
+| S5 Ctrl+K search (10k corpus)       | 16/17/17 → 16/80/81                   | 0 → 188 | 187 → 155                   | – → –         | – → –        |
+| S6 settings open/change/close       | 16/17/17 → 16/79/80                   | 0 → 128 | 105 → 67                    | – → –         | – → –        |
+| S7 hide (slide out)                 | 16/17/17 → 16/72/72                   | 0 → 3   | – → –                       | – → –         | – → –        |
+| S7 show via handle (slide in)       | 16/17/20 → 16/41/80                   | 0 → 1   | – → –                       | – → –         | – → –        |
+| S8 resize (GTK set_size per frame)  | 13/18/18 → 16/80/81                   | 1 → 156 | – → –                       | – → –         | – → –        |
+| S9 scroll (1000 tasks)              | 16/17/17 → 80/81/81                   | 0 → 0   | – → –                       | – → –         | – → –        |
+| S11 Enter inserts task (1000 tasks) | – → 16/83/91                          | – → 60  | – → 107                     | – → –         | – → –        |
+
+#### Chrome (mock, headed)
+
+| Scenario                            | Frame p50/p95/p99 ms (before → after) | Dropped | Key-to-paint p95 ms (worst) | IPC/char      | Commits/char |
+| ----------------------------------- | ------------------------------------- | ------- | --------------------------- | ------------- | ------------ |
+| S1 typing (10 tasks)                | 13.3/13.4/13.5 → 13.3/13.4/13.5       | 0 → 0   | 13.4 → 13.4                 | 0.01 → 0.01   | 0.29 → 0.08  |
+| S1 typing (200 tasks)               | 13.3/13.4/13.5 → 13.3/13.4/13.5       | 0 → 0   | 13.6 → 13.5                 | 0.005 → 0.005 | 0.39 → 0.12  |
+| S1 typing (1000 tasks)              | 13.3/13.4/13.5 → 13.3/13.4/13.5       | 0 → 0   | 13.5 → 13.5                 | 0.005 → 0.005 | 0.41 → 0.12  |
+| S2 checkbox toggle (200 tasks)      | 13.3/13.4/13.5 → 13.3/13.4/13.5       | 0 → 0   | 12.4 → 14.9                 | – → –         | – → –        |
+| S3 priority change (200 tasks)      | 13.3/13.4/13.5 → 13.3/13.4/13.5       | 0 → 0   | 11.7 → 10.7                 | – → –         | – → –        |
+| S4 profile switch + All view        | 13.3/13.4/13.5 → 13.3/13.4/13.4       | 0 → 0   | 15.1 → 19.4                 | – → –         | – → –        |
+| S5 Ctrl+K search (10k corpus)       | 13.3/13.4/13.5 → 13.3/13.4/13.5       | 0 → 0   | 176.8 → 85.9                | – → –         | – → –        |
+| S6 settings open/change/close       | 13.3/13.4/13.5 → 13.3/13.4/13.5       | 0 → 0   | 10.4 → 10.3                 | – → –         | – → –        |
+| S7 hide (slide out)                 | 13.3/13.4/13.5 → 13.3/13.4/13.5       | 0 → 0   | – → –                       | – → –         | – → –        |
+| S7 show (slide in)                  | 13.3/13.4/13.5 → 13.4/13.4/13.5       | 0 → 0   | – → –                       | – → –         | – → –        |
+| S8 resize (container width)         | 13.3/13.4/13.5 → 13.3/13.4/13.5       | 0 → 0   | – → –                       | – → –         | – → –        |
+| S9 scroll (1000 tasks)              | 13.3/13.4/13.5 → 16.7/16.8/16.8       | 0 → 0   | – → –                       | – → –         | – → –        |
+| S11 Enter inserts task (1000 tasks) | – → 16.7/16.7/16.8                    | – → 0   | – → 34.4                    | – → –         | – → –        |
+
+### Startup, memory, bundle (release)
+
+| Metric                                                          | Before (Stage 0)       | After                                                 | Budget          |
+| --------------------------------------------------------------- | ---------------------- | ----------------------------------------------------- | --------------- |
+| Process start → first paint (warm, 5 runs)                      | 988 ms (median)        | **675–699 ms**                                        |                 |
+| Process start → interactive (warm)                              | 1048 ms (median)       | **691–713 ms** (fresh data dir: 671 ms)               | ≤ 1.0 s **met** |
+| Window visible before first painted frame                       | 353–362 ms, white      | **84–111 ms**, in the theme's canvas color            | no flash        |
+| PSS, same four processes (Rust, panel web, handle web, network) | 360.5 MB (warm sample) | **347.6 MB** (139.3 + 130.3 + 63.9 + 14.1)            |                 |
+| PSS, everything spawned                                         | 360.5 MB               | 352 MB (+ 4.6 MB GTK sandboxed image loader `glycin`) |                 |
+| JS bundle (gz, Vite)                                            | 225 KB, one chunk      | **200 KB** main + 0.2 KB handle                       | CI budget       |
+| CSS (gz, Vite)                                                  | 5.3 KB                 | **4.5 KB** + 0.4 KB handle                            | CI budget       |
+
+### Budgets
+
+| Budget                                                                              | Release result                                                                                                                              | Status                            |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| Typing / toggle / priority / profile switch, key-to-paint p95 ≤ 50 ms at 1000 tasks | 17 / 17 / 14 / 17 ms; Enter-inserts-task 38 ms                                                                                              | **met**                           |
+| Frame p95 within one frame, no long tasks                                           | p95 17 ms (one 60 Hz interval) in every scenario; no frame over 50 ms in S1–S5, S7, S9, S11                                                 | **met**                           |
+| Slides, settings, overlays: no dropped frames                                       | S7 motion 0 dropped; S5 0; S6 0 except the window-level change (one ~80 ms WM restack frame)                                                | **met**, one documented exception |
+| Resize: no stalls, persisted on end only                                            | S8 p95 16 ms, 0–1 dropped; geometry written once, on a background thread, after resize events stop (trailing debounce in `window/state.rs`) | **met**                           |
+| Cold start ≤ 1.0 s, no flash                                                        | 0.67–0.71 s; painted canvas color from the first visible frame                                                                              | **met**                           |
+| Search ≤ ~100 ms after the last keystroke, 10k tasks                                | 72 ms to results, 89 ms painted (p95)                                                                                                       | **met**                           |
+| 75 Hz smoothness                                                                    | WebKitGTK paces at 60 Hz on the 74.84 Hz display                                                                                            | **engine ceiling** (below)        |
+
+Every release budget is met (`node scripts/perf/run.mjs check docs/perf-results/final/tauri-release.json`: all budgets met).
+
+### Mitigations applied, with measured effect
+
+| Mitigation                                                     | Effect                                                                                                                                                                   |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Generic font families (`system-ui`, `sans-serif`, `monospace`) | first layout 509 → 160 ms; warm start 1.06–1.13 → 0.65–0.69 s; first overlay opens 18–38 ms                                                                              |
+| No `beforeunload` listener                                     | prevents WebKitGTK's 80 ms (12.5 fps) rAF throttle                                                                                                                       |
+| Slide-in starts two frames after the window map                | S7 motion 0 dropped frames                                                                                                                                               |
+| Panel mapped after first render, canvas background at creation | visible-unpainted 355 → ~100 ms, never white                                                                                                                             |
+| FLIP only on-screen rows                                       | S11 dropped frames 2–3 → 0–1 after the restyle                                                                                                                           |
+| Opaque panel                                                   | already opaque; only the 24×64 handle is transparent                                                                                                                     |
+| WebKit env flags                                               | **none adopted**. `WEBKIT_DISABLE_DMABUF_RENDERER=1` saves ~70 MB in the web process but unlocks rAF from vsync; it needs a visual check by the owner (decision pending) |
+| GDK scale overrides                                            | none needed (`xwayland-native-scaling`); 125/150% untested                                                                                                               |
+
+### Engine verdict
+
+WebKitGTK/XWayland is **not** the ceiling for the budgets: all of them are met in the release build, so the Electron spike was skipped, as the brief specifies. Where the engine or window manager is the ceiling, it's in three narrow places:
+
+1. **60 Hz pacing** on a 74.84 Hz display: at most one frame of extra latency. Not app-fixable.
+2. **Window map and restack**: the first frame after showing the X11 window is slow (worked around by starting the slide two frames later). Changing window level gives one ~80 ms restack frame.
+3. **First-layout font lookup**: fontconfig cost for every named font that isn't installed (worked around with generic families).
+
+### Known issues
+
+1. **Tauri dev builds run at an 80 ms rAF cadence today** (S9 p50 80 ms, typing p95 80–85 ms), while the same scenarios in release hold 16/17 ms. This is environmental:
+   - The Stage 0 baseline commit, rebuilt today, shows the same 80 ms in dev, so it isn't our code.
+   - No `beforeunload`/`unload` listener is registered (checked with a registration probe).
+   - `document.hasFocus()` is false in fast and slow runs alike.
+   - Release, which users run, is unaffected. Cause not found within the time box; the next suspect is the `http://localhost:1420` dev origin (Vite) versus the release custom protocol.
+2. **S11 in the full harness run is 36–38 ms p95** (Stage 2: 25 ms; S11-only runs: 29–35 ms). It's within the 50 ms budget but higher since the restyle; earlier scenarios in the same run leave more state behind.
+3. **The S6 window-level change frame (~80 ms)** comes from the window manager and is accepted.
+4. **Untested:** 125/150/200% desktop scales (only 100% and app-level `GDK_SCALE=2` were tested) and a physical-keyboard trace (S1 uses ProseMirror's input path).
+
+### Next steps (prioritized)
+
+1. **Owner decision:** visually check `WEBKIT_DISABLE_DMABUF_RENDERER=1` (−70 MB web process, −20% web CPU) for tearing or pacing problems; adopting it is one line in `main.rs`.
+2. Find the dev-build 80 ms cadence (dev origin and Vite client hypothesis) so dev numbers are representative again.
+3. Bring S11 back to ~25 ms: profile the insert with the phase probe in the full run.
+4. Test at real 125/150% desktop scale when convenient.
+5. Re-render only changed rows on scroll (S9 commits about 450 per run in dev; frames are within budget, so this is optional).
 
 ---
 
