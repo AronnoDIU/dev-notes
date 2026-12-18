@@ -1,0 +1,35 @@
+html,
+body {
+  width: 24px;
+  height: 64px;
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+}
+.handle {
+  width: 24px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 0 9px 9px 0;
+  background: color-mix(in srgb, #242323 70%, transparent);
+  color: #fff;
+  opacity: 0.58;
+  font:
+    22px system-ui,
+    sans-serif;
+  cursor: pointer;
+  transition: opacity 140ms ease;
+}
+.handle:hover,
+.handle:focus-visible {
+  opacity: 0.95;
+  background: #7968f5;
+}
+@media (prefers-reduced-motion: reduce) {
+  .handle {
+    transition: none;
+  }
+}

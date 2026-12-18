@@ -15,7 +15,7 @@ pub fn build(
     let y = state
         .handle_y
         .unwrap_or_else(|| centered_handle_y(area.y, area.height));
-    let handle = WebviewWindowBuilder::new(app, "handle", WebviewUrl::App("index.html".into()))
+    let handle = WebviewWindowBuilder::new(app, "handle", WebviewUrl::App("handle.html".into()))
         .title("dev-notes handle")
         .inner_size(f64::from(HANDLE_WIDTH), f64::from(HANDLE_HEIGHT))
         .position(f64::from(area.x), f64::from(y))

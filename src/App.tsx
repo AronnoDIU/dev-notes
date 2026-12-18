@@ -15,7 +15,6 @@ import { ChecklistEditor } from "./components/ChecklistEditor";
 import { NoteList } from "./components/NoteList";
 import { ProfileSwitcher } from "./components/ProfileSwitcher";
 import { ShortcutHelp } from "./components/ShortcutHelp";
-import { WindowHandle } from "./components/WindowHandle";
 import { WindowSettings } from "./components/WindowSettings";
 import { SearchOverlay } from "./search/SearchOverlay";
 import { PerfProfiler } from "./editor/PerfProfiler";
@@ -1359,7 +1358,7 @@ function WorkspaceApp() {
 }
 
 function App() {
-  return getCurrentWindow().label === "handle" ? <WindowHandle /> : <WorkspaceApp />;
+  return <WorkspaceApp />;
 }
 
 export default App;

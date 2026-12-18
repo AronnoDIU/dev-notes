@@ -7,6 +7,12 @@ const host = process.env.TAURI_DEV_HOST;
 // https://vite.dev/config/
 export default defineConfig(({ command }) => ({
   plugins: [react()],
+  build: {
+    rollupOptions: {
+      // The handle window gets its own tiny entry instead of the app bundle.
+      input: { main: "index.html", handle: "handle.html" },
+    },
+  },
   resolve:
     command === "serve" && process.env.VITE_MOCK_TAURI === "1"
       ? {

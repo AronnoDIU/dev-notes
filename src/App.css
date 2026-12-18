@@ -1111,43 +1111,6 @@ body {
   font-size: 9px;
   line-height: 1.6;
 }
-.window-handle-shell {
-  width: 24px;
-  height: 64px;
-  display: grid;
-  place-items: stretch;
-  background: transparent;
-}
-.window-handle-button {
-  width: 24px;
-  height: 64px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 0 9px 9px 0;
-  background: color-mix(in srgb, var(--ink) 70%, transparent);
-  color: #fff;
-  opacity: 0.58;
-  font-size: 22px;
-  cursor: pointer;
-  transition: opacity 140ms ease;
-}
-.window-handle-button:hover,
-.window-handle-button:focus-visible {
-  opacity: 0.95;
-  background: var(--accent);
-}
-html:has(body.handle-window),
-body.handle-window,
-body.handle-window #root {
-  width: 24px;
-  height: 64px;
-  min-width: 0;
-  overflow: hidden;
-  background: transparent !important;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .panel-app {
     transition-duration: 0ms;
