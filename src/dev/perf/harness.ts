@@ -414,11 +414,42 @@ async function s5Search(personal: string): Promise<ScenarioResult> {
   return finish("S5 Ctrl+K search (10k corpus)", { notes });
 }
 
+/** Splits an interaction into commit, frame wait, style+layout and paint. */
+async function phaseBreakdown(selector: string, action: () => void) {
+  const started = performance.now();
+  let committed = 0;
+  const observer = new MutationObserver(() => {
+    if (!committed && $(selector)) committed = performance.now();
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  action();
+  await waitFor(() => committed);
+  observer.disconnect();
+  const { frameStart, layoutDone } = await new Promise<{ frameStart: number; layoutDone: number }>(
+    (resolve) =>
+      window.requestAnimationFrame(() => {
+        const frameStart = performance.now();
+        document.body.getBoundingClientRect(); // forces pending style + layout now.
+        resolve({ frameStart, layoutDone: performance.now() });
+      }),
+  );
+  const painted = await new Promise<number>((resolve) => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => resolve(performance.now());
+    channel.port2.postMessage(null);
+  });
+  const f = (value: number) => value.toFixed(1);
+  return `commit ${f(committed - started)} ms, frame wait ${f(frameStart - committed)}, style+layout ${f(layoutDone - frameStart)}, paint+rest ${f(painted - layoutDone)}, total ${f(painted - started)}`;
+}
+
 async function s6Settings(): Promise<ScenarioResult> {
   perf().begin("S6 settings");
+  const breakdown: string[] = [];
   for (let round = 0; round < 2; round += 1) {
     const open = await waitFor(() => $<HTMLButtonElement>('button[aria-label="Open settings"]'));
-    await measure("settings-open", () => open.click());
+    if (round === 0)
+      breakdown.push(`first open: ${await phaseBreakdown(".settings-screen", () => open.click())}`);
+    else await measure("settings-open", () => open.click());
     const screen = await waitFor(() => $(".settings-screen"));
     await sleep(300);
     for (const checkbox of $$<HTMLInputElement>('input[type="checkbox"]', screen)) {
@@ -443,7 +474,7 @@ async function s6Settings(): Promise<ScenarioResult> {
     await measure("settings-close", () => back?.click());
     await sleep(300);
   }
-  return finish("S6 settings open/change/close");
+  return finish("S6 settings open/change/close", { notes: breakdown });
 }
 
 async function s7HideShow(): Promise<ScenarioResult[]> {

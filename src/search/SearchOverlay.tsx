@@ -10,6 +10,8 @@ interface SearchOverlayProps {
   currentProfileId: string;
   onClose: () => void;
   onOpen: (hit: SearchHit) => void;
+  /** False for the invisible idle pre-warm render (see App). */
+  autoFocus?: boolean;
 }
 
 interface SearchGroup {
@@ -20,7 +22,12 @@ interface SearchGroup {
   hits: SearchHit[];
 }
 
-export function SearchOverlay({ currentProfileId, onClose, onOpen }: SearchOverlayProps) {
+export function SearchOverlay({
+  currentProfileId,
+  onClose,
+  onOpen,
+  autoFocus = true,
+}: SearchOverlayProps) {
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<"current" | "all">("current");
   const [results, setResults] = useState<SearchHit[]>([]);
@@ -30,8 +37,8 @@ export function SearchOverlay({ currentProfileId, onClose, onOpen }: SearchOverl
   const requestId = useRef(0);
 
   useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
+    if (autoFocus) inputRef.current?.focus();
+  }, [autoFocus]);
 
   useEffect(() => {
     const currentRequestId = ++requestId.current;
