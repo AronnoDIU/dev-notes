@@ -8,6 +8,7 @@ import type { Editor } from "@tiptap/core";
 import { invoke } from "../../store/tauri";
 import type { Note, Profile, Task } from "../../store/types";
 import type { CaptureReport } from "../../editor/devPerf";
+import { frameStats } from "./stats";
 
 export const FIXTURE_SIZES = [10, 200, 1000] as const;
 const fixtureTitle = (size: number) => `Perf · ${size} tasks`;
@@ -490,6 +491,8 @@ async function s7HideShow(): Promise<ScenarioResult[]> {
   await transitionDone;
   const out = finish("S7 hide (slide out)");
   await sleep(500);
+  const motion = recordTransitionFrames(shell);
+  const clickedAt = performance.now();
   perf().begin("S7 slide in");
   const tauri = isTauri();
   const shown = new Promise<boolean>((resolve) => {
@@ -502,8 +505,47 @@ async function s7HideShow(): Promise<ScenarioResult[]> {
   await invoke(tauri ? "dev_perf_click_handle" : "show_panel");
   if (!(await shown)) throw new Error("Clicking the handle did not show the panel");
   await sleep(600);
-  const into = finish(tauri ? "S7 show via handle (slide in)" : "S7 show (slide in)");
+  const moved = await motion;
+  const into = finish(tauri ? "S7 show via handle (slide in)" : "S7 show (slide in)", {
+    notes: [
+      `motion starts ${(moved.startedAt - clickedAt).toFixed(0)} ms after click`,
+      `motion only: ${moved.stats.frames} frames, p95 ${moved.stats.p95Ms} ms, max ${moved.stats.maxMs} ms, dropped ${moved.stats.droppedFrames}`,
+    ],
+  });
   return [out, into];
+}
+
+/** rAF deltas from the element's next transitionrun to its transitionend. */
+function recordTransitionFrames(element: HTMLElement) {
+  return new Promise<{ startedAt: number; stats: ReturnType<typeof frameStats> }>((resolve) => {
+    const deltas: number[] = [];
+    let last = 0;
+    let running = false;
+    let startedAt = 0;
+    const tick = (now: number) => {
+      if (!running) return;
+      if (last) deltas.push(now - last);
+      last = now;
+      window.requestAnimationFrame(tick);
+    };
+    const own = (event: TransitionEvent) =>
+      event.target === element && event.propertyName === "transform";
+    const onRun = (event: TransitionEvent) => {
+      if (!own(event)) return;
+      element.removeEventListener("transitionrun", onRun);
+      running = true;
+      startedAt = performance.now();
+      window.requestAnimationFrame(tick);
+    };
+    const onEnd = (event: TransitionEvent) => {
+      if (!own(event) || !running) return;
+      element.removeEventListener("transitionend", onEnd);
+      running = false;
+      resolve({ startedAt, stats: frameStats(deltas) });
+    };
+    element.addEventListener("transitionrun", onRun);
+    element.addEventListener("transitionend", onEnd);
+  });
 }
 
 async function s8Resize(): Promise<ScenarioResult> {
