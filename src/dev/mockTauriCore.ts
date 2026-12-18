@@ -59,6 +59,89 @@ const windowState: WindowState = {
 };
 const MISSPELLINGS = new Set(["mispelled", "teh", "recieve", "adress", "definately", "wierd"]);
 
+// `?demo=1`: realistic content for design review and manual testing.
+if (typeof window !== "undefined" && new URLSearchParams(window.location.search).has("demo")) {
+  const at = (daysAgo: number, hour: number, minute: number) => {
+    const date = new Date();
+    date.setDate(date.getDate() - daysAgo);
+    date.setHours(hour, minute, 0, 0);
+    return Math.floor(date.getTime() / 1000);
+  };
+  const title = (seconds: number) =>
+    new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(
+      new Date(seconds * 1000),
+    );
+  profiles.push({
+    id: "mock-work",
+    name: "Work",
+    icon: "W",
+    color: "#0e9384",
+    position: 1,
+    is_default: false,
+    updated_at: nowSeconds(),
+    deleted_at: null,
+  });
+  const demo: Array<[string, number, Array<[string, Priority, boolean]>]> = [
+    [
+      "mock-work",
+      0,
+      [
+        ["Fix flaky retry test in sync_queue before the release branch", 3, false],
+        ["Review Ana's migration PR, check the rollback path", 3, false],
+        ["Bump tokio to 1.44 and rerun the benches", 2, false],
+        ["Write release notes for 0.9", 2, false],
+        ["Ask infra about the staging cert expiry", 1, false],
+        ["Tidy up the README install section", 0, false],
+        ["Profile the cold start on the Ubuntu box", 0, false],
+        ["Rename DockMode to LayoutMode everywhere", 0, true],
+        ["Close stale issues older than 90 days", 0, true],
+      ],
+    ],
+    [
+      "mock-work",
+      1,
+      [
+        ["Draft the ADR for moving search to FTS5", 2, false],
+        ["Pair with Sam on the flaky e2e suite", 1, true],
+      ],
+    ],
+    [
+      "mock-profile",
+      0,
+      [
+        ["Renew passport, the form is in Downloads", 3, false],
+        ["Book dentist for next week", 1, false],
+        ["Order a new keyboard cable", 0, false],
+      ],
+    ],
+  ];
+  demo.forEach(([profileId, daysAgo, items], noteIndex) => {
+    const created = at(daysAgo, 9 + noteIndex, 40 - noteIndex * 7);
+    const noteId = nextId("note");
+    notes.push({
+      id: noteId,
+      profile_id: profileId,
+      title: title(created),
+      created_at: created,
+      updated_at: created + 3600,
+      deleted_at: null,
+    });
+    items.forEach(([text, priority, done], position) => {
+      tasks.push({
+        id: nextId("task"),
+        note_id: noteId,
+        text,
+        done,
+        done_at: done ? created + 1800 : null,
+        priority,
+        position,
+        updated_at: created + 600,
+        deleted_at: null,
+      });
+    });
+  });
+}
+
 export async function invoke<T>(command: string, args: Args = {}): Promise<T> {
   // Real IPC is asynchronous and serializes both ways; emulate both so timing
   // behaviour (microtask vs macrotask ordering) matches the webview.
