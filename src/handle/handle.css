@@ -13,23 +13,46 @@ body {
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 0 9px 9px 0;
-  background: color-mix(in srgb, #242323 70%, transparent);
-  color: #fff;
-  opacity: 0.58;
-  font:
-    22px system-ui,
-    sans-serif;
+  border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+  background: var(--ink);
+  color: var(--canvas);
+  opacity: 0.55;
   cursor: pointer;
-  transition: opacity 140ms ease;
+  transition: opacity var(--duration-micro) var(--ease-enter);
 }
 .handle:hover,
 .handle:focus-visible {
   opacity: 0.95;
-  background: #7968f5;
+}
+.handle:active {
+  opacity: 1;
+}
+.handle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.handle svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.handle.is-entering {
+  animation: handle-enter var(--duration-standard) var(--ease-enter);
+}
+@keyframes handle-enter {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .handle {
+  .handle,
+  .handle.is-entering {
     transition: none;
+    animation: none;
   }
 }
