@@ -60,20 +60,21 @@ Motion answers an action; nothing moves on its own.
 
 Every interactive element has hover, pressed (`:active`, `scale(0.94-0.98)`), `:focus-visible` (2 px `--focus-ring` outline, offset 2 px) and disabled states where applicable. Feedback is instant: state changes paint in the next frame; no spinners for local actions.
 
-| Component    | Notes                                                                                                                          |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| Icon button  | `.icon-button`: 36 px (32 px inside rows), icon 16 px. Always has `aria-label` and `title`.                                    |
-| Icons        | `<Icon name>`: one set, 24 px grid drawn at 16 px, 1.5 px stroke, round caps. Add new icons to `Icon.tsx`; no glyphs as icons. |
-| Checkbox     | 16 px box in a 32 px target; the fill and check enter with transform + opacity.                                                |
-| Switch       | `.switch` on a native checkbox; knob moves with `transform`.                                                                   |
-| Segmented    | `.segmented` group of buttons with `aria-pressed`.                                                                             |
-| Select       | Native `<select>` with a drawn chevron; never replaced by a custom listbox.                                                    |
-| Menu         | Surface + hairline + `--radius-lg`, entrance motion, `role="menu"`, first item focused, Up/Down/Home/End, Escape closes.       |
-| Overlay      | Full-panel `role="dialog"`, focus moves in on open and back on close, Escape closes.                                           |
+| Component    | Notes                                                                                                                                                                                                                    |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Icon button  | `.icon-button`: 36 px (32 px inside rows), icon 16 px. Always has `aria-label` and `title`.                                                                                                                              |
+| Icons        | `<Icon name>`: one set, 24 px grid drawn at 16 px, 1.5 px stroke, round caps. Add new icons to `Icon.tsx`; no glyphs as icons.                                                                                           |
+| Checkbox     | 16 px box in a 32 px target; the fill and check enter with transform + opacity.                                                                                                                                          |
+| Switch       | `.switch` on a native checkbox; knob moves with `transform`.                                                                                                                                                             |
+| Segmented    | `.segmented` group of buttons with `aria-pressed`.                                                                                                                                                                       |
+| Select       | Native `<select>` with a drawn chevron; never replaced by a custom listbox.                                                                                                                                              |
+| Menu         | Surface + hairline + `--radius-lg`, entrance motion, `role="menu"`, first item focused, Up/Down/Home/End, Escape closes.                                                                                                 |
+| Overlay      | Full-panel `role="dialog"`, focus moves in on open and back on close, Escape closes.                                                                                                                                     |
 | Priority     | `.priority-mark`: three bars of rising height; the filled count is the level (1 low, 2 medium, 3 high), so it reads without color (WCAG 1.4.1). The priority color reinforces it. "None" shows empty bars on hover only. |
 | High count   | `.profile-high-badge`: the high-priority glyph plus a number in `--priority-high`, no fill: quiet metadata that explains itself, not an "unread" pill.                                                                   |
-| Toast        | Errors appear at the bottom as a quiet toast with a danger dot and a dismiss button; never over the header.                    |
-| Empty states | Say what to do next: "No notes yet" + "New note".                                                                              |
+| Note row     | Title, then last-edited (time today, date otherwise; it's also the sort order). The move control overlays the row's right end on hover or focus while the date fades, so the row keeps the full width.                   |
+| Toast        | Errors appear at the bottom as a quiet toast with a danger dot and a dismiss button; never over the header.                                                                                                              |
+| Empty states | Say what to do next: "No notes yet" + "New note".                                                                                                                                                                        |
 
 UI chrome is not selectable (`user-select: none` on `body`); editable text and inputs opt back in.
 

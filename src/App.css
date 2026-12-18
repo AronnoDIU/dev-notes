@@ -184,7 +184,6 @@
 .note-list-item {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--hit);
   align-items: center;
 }
 .note-select {
@@ -229,13 +228,21 @@
 .note-date {
   margin-left: auto;
   color: var(--faint);
+  transition: opacity var(--duration-micro) var(--ease-exit);
   font-size: var(--text-xs);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-/* Native select kept for accessibility; it sits invisibly over its icon. */
+/* The move control overlays the row's right end (where the date sits), so the
+   row spans the full width; the date fades out under it on hover or focus.
+   Native select kept for accessibility; it sits invisibly over its icon. */
+.note-list-item:hover .note-date,
+.note-list-item:focus-within .note-date {
+  opacity: 0;
+}
 .note-move {
-  position: relative;
+  position: absolute;
+  right: 0;
   width: var(--hit);
   height: var(--hit);
   display: grid;
@@ -243,6 +250,7 @@
   border-radius: var(--radius-md);
   color: var(--faint);
   opacity: 0;
+  transition: opacity var(--duration-micro) var(--ease-enter);
 }
 .note-list-item:hover .note-move,
 .note-move:focus-within {

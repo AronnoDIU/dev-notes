@@ -3,6 +3,20 @@ import type { Note, Profile } from "../store/types";
 import { PerfProfiler } from "../editor/PerfProfiler";
 import { Icon } from "../design/Icon";
 
+const timeFormat = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
+const dayFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+
+/**
+ * Last edit, which is also the list's sort order: the time for today, the date
+ * otherwise. (The default title already carries the creation date.)
+ */
+export function formatEditedShort(updatedAt: number, now = new Date()) {
+  const edited = new Date(updatedAt * 1000);
+  return edited.toDateString() === now.toDateString()
+    ? timeFormat.format(edited)
+    : dayFormat.format(edited);
+}
+
 interface NoteListProps {
   notes: Note[];
   profiles: Profile[];
@@ -42,9 +56,8 @@ const NoteListItem = memo(function NoteListItem({
         <span className="profile-dot" role="img" aria-label={profile?.name ?? "Profile"} />
         <span className="note-list-title">{note.title || "Untitled note"}</span>
         <span className="note-date">
-          {new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(
-            new Date(note.created_at * 1000),
-          )}
+          <span className="sr-only">Edited </span>
+          {formatEditedShort(note.updated_at)}
         </span>
       </button>
       <span className="note-move" title="Move to profile">
