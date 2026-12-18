@@ -1,33 +1,75 @@
 {
-  "$comment": "Thresholds for `npm run perf -- --check`. Mirrors the budgets in docs/perf-notes.md. frameP95Ms is 60 Hz; droppedFrames is relative to the measured refresh interval.",
+  "$comment": "Thresholds for `npm run perf -- --check` and `run.mjs check <file>`. Mirrors the budgets in docs/perf-notes.md. frameP95Ms 17.5 is one 60 Hz interval (16.67 ms): stats are whole milliseconds, so on-time frames read 16-17. droppedFrames is relative to the measured refresh interval; slides use their motion-only frames.",
   "scenarios": [
     {
       "prefix": "S1",
-      "frameP95Ms": 16.7,
+      "frameP95Ms": 17.5,
       "keyToPaintP95Ms": 50,
       "maxLongTasks": 0,
       "maxIpcPerChar": 0.05,
       "maxCommitsPerChar": 0.05
     },
-    { "prefix": "S2", "frameP95Ms": 16.7, "keyToPaintP95Ms": 50, "maxLongTasks": 0 },
-    { "prefix": "S3", "frameP95Ms": 16.7, "keyToPaintP95Ms": 50, "maxLongTasks": 0 },
-    { "prefix": "S4", "frameP95Ms": 16.7, "keyToPaintP95Ms": 50, "maxLongTasks": 0 },
+    {
+      "prefix": "S2",
+      "frameP95Ms": 17.5,
+      "keyToPaintP95Ms": 50,
+      "maxLongTasks": 0
+    },
+    {
+      "prefix": "S3",
+      "frameP95Ms": 17.5,
+      "keyToPaintP95Ms": 50,
+      "maxLongTasks": 0
+    },
+    {
+      "prefix": "S4",
+      "frameP95Ms": 17.5,
+      "keyToPaintP95Ms": 50,
+      "maxLongTasks": 0
+    },
     {
       "prefix": "S5",
-      "frameP95Ms": 16.7,
+      "frameP95Ms": 17.5,
       "keyToPaintP95Ms": 100,
       "maxDroppedFrames": 0,
       "maxLongTasks": 0
     },
     {
       "prefix": "S6",
-      "frameP95Ms": 16.7,
+      "frameP95Ms": 17.5,
       "keyToPaintP95Ms": 50,
       "maxDroppedFrames": 0,
       "maxLongTasks": 0
     },
-    { "prefix": "S7", "frameP95Ms": 16.7, "maxDroppedFrames": 0, "maxLongTasks": 0 },
-    { "prefix": "S8", "frameP95Ms": 16.7, "maxLongTasks": 0 },
-    { "prefix": "S9", "frameP95Ms": 16.7, "maxLongTasks": 0 }
-  ]
+    {
+      "prefix": "S7",
+      "frameP95Ms": 17.5,
+      "maxDroppedFrames": 0,
+      "maxLongTasks": 0
+    },
+    {
+      "prefix": "S8",
+      "frameP95Ms": 17.5,
+      "maxLongTasks": 0
+    },
+    {
+      "prefix": "S9",
+      "frameP95Ms": 17.5,
+      "maxLongTasks": 0
+    },
+    {
+      "prefix": "S11",
+      "frameP95Ms": 17.5,
+      "keyToPaintP95Ms": 50,
+      "maxLongTasks": 0
+    }
+  ],
+  "bundle": {
+    "$comment": "Gzipped KB per entry, checked by scripts/perf/check-bundle.mjs after npm run build (CI). Set ~5% above the current size; raise deliberately, with a note in docs/perf-notes.md.",
+    "main.js": 205,
+    "main.css": 4.7,
+    "handle.js": 0.5,
+    "handle.css": 0.6,
+    "total": 211
+  }
 }

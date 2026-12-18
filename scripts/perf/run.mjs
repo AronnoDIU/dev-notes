@@ -7,7 +7,7 @@
 //   node scripts/perf/run.mjs tauri-dev
 //   node scripts/perf/run.mjs tauri-release [--build] [--env WEBKIT_DISABLE_DMABUF_RENDERER=1]
 //   node scripts/perf/run.mjs startup [--runs 5] [--env ...]
-//   node scripts/perf/run.mjs memory
+//   node scripts/perf/run.mjs check <results.json>   (budgets only, no run)
 //
 // Common flags: --json <file> writes raw results; --check fails (exit 1) when a
 // budget in scripts/perf/budgets.json is exceeded.
@@ -444,7 +444,8 @@ function checkBudgets(result) {
         failures.push(`${row.scenario}: ${name} ${actual} > ${limit}`);
     };
     check("frame p95 ms", row.frames.p95Ms, rule.frameP95Ms);
-    check("dropped frames", row.frames.droppedFrames, rule.maxDroppedFrames);
+    // Slides report the motion separately from the window map around it.
+    check("dropped frames", (row.motion ?? row.frames).droppedFrames, rule.maxDroppedFrames);
     check("long tasks", row.longTasks.count, rule.maxLongTasks);
     for (const stats of Object.values(row.interactions))
       check("key-to-paint p95 ms", stats.p95Ms, rule.keyToPaintP95Ms);
@@ -464,6 +465,12 @@ const runners = {
   "tauri-dev": () => runTauri("dev"),
   "tauri-release": () => runTauri("release"),
   startup: runStartup,
+  check: async () => {
+    const file = args[1];
+    if (!file || !existsSync(file)) throw new Error("usage: run.mjs check <results.json>");
+    args.push("--check");
+    return JSON.parse(readFileSync(file, "utf8"));
+  },
 };
 if (!runners[mode]) {
   console.error(`unknown mode ${mode}; use one of ${Object.keys(runners).join(", ")}`);

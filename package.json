@@ -17,7 +17,8 @@
     "perf": "node scripts/perf/run.mjs chrome",
     "perf:tauri-dev": "node scripts/perf/run.mjs tauri-dev",
     "perf:tauri-release": "node scripts/perf/run.mjs tauri-release",
-    "perf:startup": "node scripts/perf/run.mjs startup"
+    "perf:startup": "node scripts/perf/run.mjs startup",
+    "check:bundle": "node scripts/perf/check-bundle.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

@@ -32,6 +32,8 @@ jobs:
       - run: npm test
       - run: npm run format:check
       - run: npm run build
+      - name: Check bundle size budget
+        run: npm run check:bundle
 
       - name: Check Rust formatting
         working-directory: src-tauri
@@ -45,6 +47,7 @@ jobs:
         working-directory: src-tauri
         run: cargo clippy --locked --all-targets --all-features -- -D warnings
 
-      - name: Build Tauri backend
+      # What `tauri build --no-bundle` does, without the CLI's file watcher.
+      - name: Release build (no installer bundles)
         working-directory: src-tauri
-        run: cargo build --locked
+        run: cargo build --locked --release --features tauri/custom-protocol
