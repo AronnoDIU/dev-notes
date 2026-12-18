@@ -136,7 +136,7 @@ function WorkspaceApp() {
     setTasks(next);
   }, []);
   const [focusTaskId, setFocusTaskId] = useState<string | null>(null);
-  const pendingSaves = useRef(new Map<string, number>());
+  const pendingSaves = useRef(new Map<string, { timer: number; task: Task }>());
   const filtersInitialized = useRef(false);
   const persistedTaskText = useRef(new Map<string, string>());
   const persistedNoteTitle = useRef(new Map<string, string>());
@@ -323,6 +323,7 @@ function WorkspaceApp() {
     const subscribe = async () => {
       const callbacks = await Promise.all([
         panelWindow.listen("panel-slide-out", () => {
+          flushPendingSavesRef.current();
           setSlidingOut(true);
           if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
             void finishHidePanel().catch((reason: unknown) => setError(String(reason)));
@@ -420,22 +421,61 @@ function WorkspaceApp() {
     [orderTaskList, setError, updateTasks],
   );
 
-  const scheduleTaskSave = useCallback(
-    (task: Task, refreshCounts = false) => {
-      const timer = pendingSaves.current.get(task.id);
-      if (timer !== undefined) window.clearTimeout(timer);
-      pendingSaves.current.set(
-        task.id,
-        window.setTimeout(() => {
-          pendingSaves.current.delete(task.id);
-          void persistTask(task).then((saved) => {
-            if (saved && refreshCounts) void refreshPendingHighCounts();
-          });
-        }, 400),
-      );
+  /** Applies the change in pending high-priority badge counts implied by a task edit. */
+  const adjustHighCount = useCallback(
+    (before: Task | undefined, after: Task | undefined) => {
+      const isPendingHigh = (task?: Task) => Boolean(task && !task.done && task.priority === 3);
+      const delta = Number(isPendingHigh(after)) - Number(isPendingHigh(before));
+      const profileId = profileByNoteId.get((after ?? before)?.note_id ?? "");
+      if (delta === 0 || !profileId) return;
+      setPendingHighCounts((previous) => ({
+        ...previous,
+        [profileId]: Math.max(0, (previous[profileId] ?? 0) + delta),
+      }));
     },
-    [persistTask, refreshPendingHighCounts],
+    [profileByNoteId],
   );
+
+  const scheduleTaskSave = useCallback(
+    (task: Task) => {
+      const pending = pendingSaves.current.get(task.id);
+      if (pending) window.clearTimeout(pending.timer);
+      const timer = window.setTimeout(() => {
+        pendingSaves.current.delete(task.id);
+        void persistTask(task);
+      }, 400);
+      pendingSaves.current.set(task.id, { timer, task });
+    },
+    [persistTask],
+  );
+
+  /** Persists every debounced save now (panel hide, page hide, window close). */
+  const flushPendingSaves = useCallback(() => {
+    // Blurring the active editor flushes its own 350 ms text debounce first.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    for (const [taskId, pending] of pendingSaves.current) {
+      window.clearTimeout(pending.timer);
+      pendingSaves.current.delete(taskId);
+      void persistTask(pending.task);
+    }
+  }, [persistTask]);
+
+  useEffect(() => {
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") flushPendingSaves();
+    };
+    // Never use `beforeunload` here: merely registering it makes WebKitGTK 2.52
+    // throttle requestAnimationFrame to ~80 ms (12.5 fps) app-wide; measured in
+    // docs/perf-notes.md (Stage 1). `pagehide` covers window teardown.
+    window.addEventListener("pagehide", flushPendingSaves);
+    document.addEventListener("visibilitychange", onHidden);
+    return () => {
+      window.removeEventListener("pagehide", flushPendingSaves);
+      document.removeEventListener("visibilitychange", onHidden);
+    };
+  }, [flushPendingSaves]);
+  const flushPendingSavesRef = useRef(flushPendingSaves);
+  flushPendingSavesRef.current = flushPendingSaves;
 
   const changeTask = useCallback(
     (taskId: string, patch: Partial<Task>, persistNow = false) => {
@@ -445,21 +485,34 @@ function WorkspaceApp() {
       const nextTasks = orderTaskList(
         tasksRef.current.map((task) => (task.id === taskId ? updated : task)),
       );
+      // Text-only edits live in ProseMirror; skip the React render.
       if (Object.keys(patch).length === 1 && "text" in patch) tasksRef.current = nextTasks;
       else updateTasks(nextTasks);
-      const timer = pendingSaves.current.get(taskId);
-      if (timer !== undefined) {
-        window.clearTimeout(timer);
+      adjustHighCount(current, updated);
+      const pending = pendingSaves.current.get(taskId);
+      if (pending) {
+        window.clearTimeout(pending.timer);
         pendingSaves.current.delete(taskId);
       }
-      const refreshCounts = "done" in patch || "priority" in patch;
-      if (persistNow) {
-        void persistTask(updated).then((saved) => {
-          if (saved && refreshCounts) void refreshPendingHighCounts();
-        });
-      } else scheduleTaskSave(updated, refreshCounts);
+      if (!persistNow) {
+        scheduleTaskSave(updated);
+        return;
+      }
+      void persistTask(updated).then((saved) => {
+        if (saved) return;
+        // Optimistic update failed: restore the fields this change touched.
+        const revert = Object.fromEntries(
+          Object.keys(patch).map((key) => [key, current[key as keyof Task]]),
+        ) as Partial<Task>;
+        updateTasks((previous) =>
+          orderTaskList(
+            previous.map((task) => (task.id === taskId ? { ...task, ...revert } : task)),
+          ),
+        );
+        adjustHighCount(updated, { ...updated, ...revert });
+      });
     },
-    [orderTaskList, persistTask, refreshPendingHighCounts, scheduleTaskSave, updateTasks],
+    [adjustHighCount, orderTaskList, persistTask, scheduleTaskSave, updateTasks],
   );
 
   const selectProfile = useCallback(
@@ -604,9 +657,10 @@ function WorkspaceApp() {
 
   const handleDeleteTask = useCallback(
     async (taskId: string) => {
-      const timer = pendingSaves.current.get(taskId);
-      if (timer !== undefined) window.clearTimeout(timer);
+      const pending = pendingSaves.current.get(taskId);
+      if (pending) window.clearTimeout(pending.timer);
       pendingSaves.current.delete(taskId);
+      const deletedTask = tasksRef.current.find((task) => task.id === taskId);
       const previousText =
         persistedTaskText.current.get(taskId) ??
         tasksRef.current.find((task) => task.id === taskId)?.text ??
@@ -623,12 +677,12 @@ function WorkspaceApp() {
           );
         }
         updateTasks((previous) => previous.filter((task) => task.id !== taskId));
-        void refreshPendingHighCounts();
+        adjustHighCount(deletedTask, undefined);
       } catch (reason) {
         setError(String(reason));
       }
     },
-    [refreshPendingHighCounts, setError, updateTasks],
+    [adjustHighCount, setError, updateTasks],
   );
 
   const handleTaskFocused = useCallback((taskId: string) => {
