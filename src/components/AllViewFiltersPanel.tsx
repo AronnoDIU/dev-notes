@@ -25,33 +25,29 @@ export function AllViewFiltersPanel({ filters, profiles, onChange }: AllViewFilt
           <option value="none">None</option>
         </select>
       </label>
-      <div className="all-view-filter-row">
-        <label>
-          Status
-          <select
-            value={filters.status}
-            onChange={(event) =>
-              patch({ status: event.currentTarget.value as AllViewFilters["status"] })
-            }
-          >
-            <option value="pending">Pending</option>
-            <option value="done">Done</option>
-            <option value="all">All</option>
-          </select>
-        </label>
-        <label>
-          Sort
-          <select
-            value={filters.sort}
-            onChange={(event) =>
-              patch({ sort: event.currentTarget.value as AllViewFilters["sort"] })
-            }
-          >
-            <option value="priority">Priority</option>
-            <option value="updated">Updated</option>
-          </select>
-        </label>
-      </div>
+      <label>
+        Status
+        <select
+          value={filters.status}
+          onChange={(event) =>
+            patch({ status: event.currentTarget.value as AllViewFilters["status"] })
+          }
+        >
+          <option value="pending">Pending</option>
+          <option value="done">Done</option>
+          <option value="all">All</option>
+        </select>
+      </label>
+      <label>
+        Sort
+        <select
+          value={filters.sort}
+          onChange={(event) => patch({ sort: event.currentTarget.value as AllViewFilters["sort"] })}
+        >
+          <option value="priority">Priority</option>
+          <option value="updated">Updated</option>
+        </select>
+      </label>
       <details className="all-view-profile-filter">
         <summary>Profiles ({filters.profile_ids.length || "all"})</summary>
         <div className="all-view-profile-options">

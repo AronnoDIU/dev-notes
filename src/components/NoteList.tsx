@@ -1,6 +1,7 @@
 import { memo, type CSSProperties } from "react";
 import type { Note, Profile } from "../store/types";
 import { PerfProfiler } from "../editor/PerfProfiler";
+import { Icon } from "../design/Icon";
 
 interface NoteListProps {
   notes: Note[];
@@ -46,22 +47,21 @@ const NoteListItem = memo(function NoteListItem({
           )}
         </span>
       </button>
-      <label className="sr-only" htmlFor={`move-${note.id}`}>
-        Move note to profile
-      </label>
-      <select
-        id={`move-${note.id}`}
-        className="note-move-select"
-        value={note.profile_id}
-        aria-label={`Move ${note.title || "untitled note"} to profile`}
-        onChange={(event) => onMove(note.id, event.currentTarget.value)}
-      >
-        {profiles.map((item) => (
-          <option key={item.id} value={item.id}>
-            {item.name}
-          </option>
-        ))}
-      </select>
+      <span className="note-move" title="Move to profile">
+        <Icon name="move" />
+        <select
+          className="note-move-select"
+          value={note.profile_id}
+          aria-label={`Move ${note.title || "untitled note"} to profile`}
+          onChange={(event) => onMove(note.id, event.currentTarget.value)}
+        >
+          {profiles.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </select>
+      </span>
     </li>
   );
 });
@@ -80,19 +80,19 @@ export const NoteList = memo(function NoteList({
     <PerfProfiler id="note-list">
       <section className="note-list" aria-label="Notes">
         <div className="section-heading">
-          <span>YOUR NOTES</span>
+          <h2 className="section-title">Notes</h2>
           <button
             className="icon-button new-note-button"
             type="button"
             onClick={onCreate}
             aria-label="Create note"
-            title="Create note"
+            title="New note"
           >
-            ＋
+            <Icon name="plus" />
           </button>
         </div>
         {notes.length === 0 ? (
-          <p className="empty-list">Nothing here yet. Start with a new note.</p>
+          <p className="empty-list">No notes in this view yet.</p>
         ) : (
           <ul>
             {notes.map((note) => (

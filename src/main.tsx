@@ -1,5 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
+import "./design/tokens.css";
+import "./design/base.css";
 import App from "./App";
 import { initializeDevPerf, isDevPerfEnabled } from "./editor/devPerf";
 

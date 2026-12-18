@@ -7,7 +7,11 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
 } from "react";
+import { Icon } from "../design/Icon";
+import { buildVirtualLayout, findRowIndex } from "./virtualLayout";
+import { motion, prefersReducedMotion } from "../design/motion";
 import { TaskTextEditor } from "../editor/TaskTextEditor";
 import { PerfProfiler } from "../editor/PerfProfiler";
 import { TaskEditorStore } from "../editor/taskEditorStore";
@@ -15,7 +19,7 @@ import { sortTasks, taskNumbers } from "../store/ordering";
 import type { Priority, Task } from "../store/types";
 
 const priorityNames = ["No priority", "Low priority", "Medium priority", "High priority"];
-const ESTIMATED_TASK_ROW_HEIGHT = 55;
+const ESTIMATED_TASK_ROW_HEIGHT = 36; // --row in tokens.css: one line of text.
 const VIRTUAL_OVERSCAN_PX = 440;
 const ACTIVE_ROW_LAYOUT_IDLE_MS = 400;
 
@@ -107,9 +111,9 @@ const TaskRow = memo(function TaskRow({
         aria-label={task.done ? "Mark task as not done" : "Mark task as done"}
         onClick={() => onChange(task.id, { done: !task.done }, true)}
       >
-        {task.done ? <span aria-hidden="true">✓</span> : null}
+        <Icon name="check" />
       </button>
-      <span className="task-number" aria-label={`Task ${number}`}>
+      <span className="task-number" aria-hidden="true">
         {number}.
       </span>
       {editorState.active ? (
@@ -156,20 +160,20 @@ const TaskRow = memo(function TaskRow({
         className={`priority-chip priority-${task.priority}`}
         type="button"
         aria-label={`${priorityNames[task.priority]}; click to change`}
-        title={`${priorityNames[task.priority]} · Ctrl+1/2/3`}
+        title={`${priorityNames[task.priority]} (Ctrl+1/2/3)`}
         onClick={() => onChange(task.id, { priority: ((task.priority + 1) % 4) as Priority }, true)}
       >
         <span className="priority-mark" aria-hidden="true" />
-        {task.priority === 0 ? "Priority" : priorityNames[task.priority].replace(" priority", "")}
+        <span className="priority-label">{priorityNames[task.priority]}</span>
       </button>
       <button
-        className="task-delete"
+        className="icon-button task-delete"
         type="button"
         aria-label="Delete task"
         title="Delete task"
         onClick={() => onDeleteTask(task.id)}
       >
-        ×
+        <Icon name="close" />
       </button>
     </div>
   );
@@ -186,23 +190,6 @@ interface ChecklistEditorProps {
   onMoveTask: (taskId: string, direction: "up" | "down") => void;
   sortMode: "priority" | "updated";
   highlightedTaskId: string | null;
-}
-
-interface VirtualTaskLayout {
-  offsets: number[];
-  heights: number[];
-  totalHeight: number;
-}
-
-function findTaskIndex(layout: VirtualTaskLayout, offset: number) {
-  let low = 0;
-  let high = layout.offsets.length;
-  while (low < high) {
-    const middle = Math.floor((low + high) / 2);
-    if (layout.offsets[middle] + layout.heights[middle] <= offset) low = middle + 1;
-    else high = middle;
-  }
-  return Math.min(low, Math.max(0, layout.offsets.length - 1));
 }
 
 export const ChecklistEditor = memo(function ChecklistEditor({
@@ -248,18 +235,15 @@ export const ChecklistEditor = memo(function ChecklistEditor({
     [orderedTaskIds],
   );
   rowIndexesRef.current = rowIndexes;
-  const virtualLayout = useMemo<VirtualTaskLayout>(() => {
-    const offsets: number[] = [];
-    const heights: number[] = [];
-    let totalHeight = 0;
-    for (const task of orderedTasks) {
-      const height = rowHeights.current.get(task.id) ?? ESTIMATED_TASK_ROW_HEIGHT;
-      offsets.push(totalHeight);
-      heights.push(height);
-      totalHeight += height;
-    }
-    return { offsets, heights, totalHeight };
-  }, [orderedTaskIds, layoutVersion]);
+  const virtualLayout = useMemo(
+    () =>
+      buildVirtualLayout(
+        orderedTasks.map((task) => task.id),
+        rowHeights.current,
+        ESTIMATED_TASK_ROW_HEIGHT,
+      ),
+    [orderedTaskIds, layoutVersion],
+  );
   const virtualLayoutRef = useRef(virtualLayout);
   virtualLayoutRef.current = virtualLayout;
   const updateVisibleRange = useCallback(() => {
@@ -276,8 +260,8 @@ export const ChecklistEditor = memo(function ChecklistEditor({
       viewportTop,
       container.scrollTop + container.clientHeight - listTop + VIRTUAL_OVERSCAN_PX,
     );
-    const start = findTaskIndex(layout, viewportTop);
-    const end = Math.min(layout.offsets.length, findTaskIndex(layout, viewportBottom) + 1);
+    const start = findRowIndex(layout, viewportTop);
+    const end = Math.min(layout.offsets.length, findRowIndex(layout, viewportBottom) + 1);
     const next = { start, end };
     if (visibleRangeRef.current.start === start && visibleRangeRef.current.end === end) return;
     visibleRangeRef.current = next;
@@ -387,7 +371,7 @@ export const ChecklistEditor = memo(function ChecklistEditor({
   );
 
   useLayoutEffect(() => {
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduceMotion = prefersReducedMotion();
     const rows = checklistRef.current?.querySelectorAll<HTMLElement>("[data-task-id]") ?? [];
     const nextPositions = new Map<string, number>();
     rows.forEach((row) => {
@@ -398,7 +382,7 @@ export const ChecklistEditor = memo(function ChecklistEditor({
       if (!reduceMotion && previousTop !== undefined && previousTop !== top) {
         row.animate(
           [{ transform: `translateY(${previousTop - top}px)` }, { transform: "translateY(0)" }],
-          { duration: 260, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
+          { duration: motion.durationPanel, easing: motion.easeEnter },
         );
       }
       nextPositions.set(taskId, top);
@@ -408,7 +392,11 @@ export const ChecklistEditor = memo(function ChecklistEditor({
 
   return (
     <PerfProfiler id="editor">
-      <div className="checklist" ref={checklistRef}>
+      <div
+        className="checklist"
+        ref={checklistRef}
+        style={{ "--digits": Math.max(2, String(orderedTasks.length).length) } as CSSProperties}
+      >
         <div className="task-list-viewport" role="list" aria-label="Tasks" ref={taskListRef}>
           <div
             className="task-list-spacer"

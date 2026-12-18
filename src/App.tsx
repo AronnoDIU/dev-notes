@@ -16,6 +16,8 @@ import { NoteList } from "./components/NoteList";
 import { ProfileSwitcher } from "./components/ProfileSwitcher";
 import { ShortcutHelp } from "./components/ShortcutHelp";
 import { WindowSettings } from "./components/WindowSettings";
+import { onAccentColor } from "./design/color";
+import { Icon } from "./design/Icon";
 import { SearchOverlay } from "./search/SearchOverlay";
 import { PerfProfiler } from "./editor/PerfProfiler";
 import { suggestionEngine } from "./editor/suggestionEngine";
@@ -66,6 +68,12 @@ import {
 import "./App.css";
 
 const profileColors = ["#7968f5", "#e17d54", "#358e80", "#c55d91", "#6687ca"];
+
+function formatEdited(updatedAt: number) {
+  return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(
+    new Date(updatedAt * 1000),
+  );
+}
 
 function formatNoteTitle(): string {
   return new Intl.DateTimeFormat(undefined, {
@@ -166,7 +174,11 @@ function WorkspaceApp() {
   const accentProfile =
     profiles.find((profile) => profile.id === activeNote?.profile_id) ??
     profiles.find((profile) => profile.is_default);
-  const shellStyle = { "--accent": accentProfile?.color ?? "#7968f5" } as CSSProperties;
+  const accentColor = accentProfile?.color ?? "#7968f5";
+  const shellStyle = {
+    "--accent": accentColor,
+    "--on-accent": onAccentColor(accentColor),
+  } as CSSProperties;
 
   const orderTaskList = useCallback(
     (items: Task[]) =>
@@ -1010,43 +1022,46 @@ function WorkspaceApp() {
       >
         {showNotesList ? (
           <aside className="sidebar">
-            <a className="brand" href="#workspace" aria-label="Daymark home">
-              <span className="brand-mark" aria-hidden="true">
-                d.
-              </span>
-              <span>daymark</span>
-              <span className="brand-beta">LOCAL</span>
-            </a>
-            <div className="panel-toolbar-controls">
-              <button
-                type="button"
-                className="icon-button"
-                aria-label="Search tasks and notes"
-                title="Search · Ctrl+K"
-                onClick={() => setSearchOpen(true)}
-              >
-                ⌕
-              </button>
-              <button
-                type="button"
-                className="icon-button"
-                aria-label="Open settings"
-                onClick={() => {
-                  setSettingsOpen(true);
-                }}
-              >
-                ⚙
-              </button>
-              <button
-                type="button"
-                className="icon-button"
-                aria-label="Hide panel"
-                onClick={() =>
-                  void hidePanel().catch((reason: unknown) => setError(String(reason)))
-                }
-              >
-                ‹
-              </button>
+            <div className="sidebar-header">
+              <a className="brand" href="#workspace" aria-label="Daymark home">
+                <span className="brand-mark" aria-hidden="true">
+                  d
+                </span>
+                <span>daymark</span>
+              </a>
+              <div className="panel-toolbar-controls">
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="Search tasks and notes"
+                  title="Search (Ctrl+K)"
+                  onClick={() => setSearchOpen(true)}
+                >
+                  <Icon name="search" />
+                </button>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="Open settings"
+                  title="Settings"
+                  onClick={() => {
+                    setSettingsOpen(true);
+                  }}
+                >
+                  <Icon name="settings" />
+                </button>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="Hide panel"
+                  title="Hide panel"
+                  onClick={() =>
+                    void hidePanel().catch((reason: unknown) => setError(String(reason)))
+                  }
+                >
+                  <Icon name="hide" />
+                </button>
+              </div>
             </div>
             <ProfileSwitcher
               profiles={profiles}
@@ -1073,7 +1088,13 @@ function WorkspaceApp() {
             <div className="sidebar-footer">
               <span className="offline-indicator" aria-hidden="true" />
               <span>Stored on this device</span>
-              <span className="footer-key">⌘</span>
+              <button
+                type="button"
+                className="footer-button"
+                onClick={() => setShortcutHelpOpen(true)}
+              >
+                Shortcuts
+              </button>
             </div>
           </aside>
         ) : null}
@@ -1091,27 +1112,34 @@ function WorkspaceApp() {
                 className="icon-button notes-back"
                 type="button"
                 aria-label="Show notes"
+                title="Notes"
                 onClick={() => setShowNotesList(true)}
               >
-                ‹
+                <Icon name="back" />
               </button>
               <div className="breadcrumbs">
+                <span
+                  className="profile-dot"
+                  aria-hidden="true"
+                  style={{ "--note-accent": accentColor } as CSSProperties}
+                />
                 <span>
                   {selectedProfile === "all"
                     ? "All profiles"
                     : profiles.find((item) => item.id === selectedProfile)?.name}
                 </span>
-                <span className="breadcrumb-divider">/</span>
-                <span className="breadcrumb-current">{activeNote ? "Note" : "Workspace"}</span>
               </div>
               <div className="topbar-right">
                 <button
                   className="icon-button"
                   type="button"
-                  aria-label="Panel size presets"
+                  aria-label="Panel width"
+                  title="Panel width"
+                  aria-haspopup="menu"
+                  aria-expanded={sizeMenuOpen}
                   onClick={() => setSizeMenuOpen((open) => !open)}
                 >
-                  ↔
+                  <Icon name="width" />
                 </button>
                 {sizeMenuOpen ? (
                   <div className="size-menu" role="menu" aria-label="Panel width presets">
@@ -1125,7 +1153,8 @@ function WorkspaceApp() {
                           saveWindowState(setWidthPreset(preset));
                         }}
                       >
-                        {preset} <span>{{ S: 260, M: 340, L: 460 }[preset]} px</span>
+                        {{ S: "Narrow", M: "Medium", L: "Wide" }[preset]}{" "}
+                        <span>{{ S: 260, M: 340, L: 460 }[preset]} px</span>
                       </button>
                     ))}
                   </div>
@@ -1134,21 +1163,23 @@ function WorkspaceApp() {
                   type="button"
                   className="icon-button"
                   aria-label="Open settings"
+                  title="Settings"
                   onClick={() => {
                     setSettingsOpen(true);
                   }}
                 >
-                  ⚙
+                  <Icon name="settings" />
                 </button>
                 <button
                   type="button"
                   className="icon-button"
                   aria-label="Hide panel"
+                  title="Hide panel"
                   onClick={() =>
                     void hidePanel().catch((reason: unknown) => setError(String(reason)))
                   }
                 >
-                  ‹
+                  <Icon name="hide" />
                 </button>
               </div>
             </header>
@@ -1157,8 +1188,13 @@ function WorkspaceApp() {
           {error ? (
             <div className="error-banner" role="alert">
               <span>{error}</span>
-              <button type="button" onClick={() => setError(null)} aria-label="Dismiss error">
-                ×
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => setError(null)}
+                aria-label="Dismiss error"
+              >
+                <Icon name="close" />
               </button>
             </div>
           ) : null}
@@ -1169,47 +1205,41 @@ function WorkspaceApp() {
             </div>
           ) : activeNote ? (
             <article className="note-page">
-              <div className="note-meta">
-                <span className="note-meta-icon" aria-hidden="true">
-                  ✦
-                </span>
-                <span>
-                  {profiles.find((item) => item.id === activeNote.profile_id)?.name ?? "Personal"}
-                </span>
-                <span className="meta-dot">·</span>
-                <span>
-                  Updated{" "}
-                  {new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
-                    new Date(activeNote.updated_at * 1000),
-                  )}
-                </span>
+              <div className="note-heading">
+                <input
+                  className="note-title"
+                  aria-label="Note title"
+                  value={activeNote.title}
+                  onChange={(event) => handleTitleChange(event.currentTarget.value)}
+                  onBlur={(event) => void handleTitleBlur(event.currentTarget.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") event.currentTarget.blur();
+                  }}
+                  placeholder="Untitled note"
+                />
                 <button
-                  className="delete-note-button"
+                  className="icon-button delete-note-button"
                   type="button"
+                  aria-label="Move note to trash"
+                  title="Move note to trash"
                   onClick={() => void handleDeleteNote()}
                 >
-                  Move to trash
+                  <Icon name="trash" />
                 </button>
               </div>
-              <input
-                className="note-title"
-                aria-label="Note title"
-                value={activeNote.title}
-                onChange={(event) => handleTitleChange(event.currentTarget.value)}
-                onBlur={(event) => void handleTitleBlur(event.currentTarget.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") event.currentTarget.blur();
-                }}
-                placeholder="Untitled note"
-              />
-              <p className="note-description">A small list of things worth your attention.</p>
-
-              <div className="task-section-heading">
-                <span>CHECKLIST</span>
+              <p className="note-meta">
                 <span>
-                  {tasks.length} {tasks.length === 1 ? "TASK" : "TASKS"}
+                  {selectedProfile === "all"
+                    ? `${profiles.find((item) => item.id === activeNote.profile_id)?.name ?? "Personal"}, edited `
+                    : "Edited "}
+                  {formatEdited(activeNote.updated_at)}
                 </span>
-              </div>
+                <span>
+                  {tasks.length === 0
+                    ? "No tasks yet"
+                    : `${tasks.filter((task) => task.done).length} of ${tasks.length} done`}
+                </span>
+              </p>
               <ChecklistEditor
                 tasks={tasks}
                 editorStore={taskEditorStore}
@@ -1223,32 +1253,29 @@ function WorkspaceApp() {
                 highlightedTaskId={highlightedTaskId}
               />
 
-              <div className="editor-footnote">
-                <span className="keyboard-key">Enter</span> new task
-                <span className="footnote-divider">·</span>
-                <span className="keyboard-key">Ctrl 1–3</span> set priority
-                <span className="footnote-divider">·</span>
-                <span>Changes save locally as you work</span>
-              </div>
+              <p className="editor-footnote">
+                <span>
+                  <kbd>Enter</kbd> adds a task
+                </span>
+                <span>
+                  <kbd>Ctrl 1–3</kbd> sets priority
+                </span>
+              </p>
             </article>
           ) : (
             <section className="welcome-state">
-              <div className="welcome-orbit" aria-hidden="true">
-                <span>✦</span>
-              </div>
-              <p className="eyebrow">A LITTLE SPACE TO THINK</p>
-              <h1>{visibleNotes.length ? "Choose a note" : "Make room for what matters."}</h1>
+              <h1>{visibleNotes.length ? "Pick a note" : "No notes yet"}</h1>
               <p>
                 {visibleNotes.length
-                  ? "Select a note from the sidebar, or start a fresh one."
-                  : "Your notes stay on this device, ready whenever you are."}
+                  ? "Choose one from the list, or start a new note."
+                  : "Notes are stored on this device. Start one to begin a checklist."}
               </p>
               <button
                 className="primary-button"
                 type="button"
                 onClick={() => void handleCreateNote()}
               >
-                <span aria-hidden="true">＋</span> Create your first note
+                <Icon name="plus" /> New note
               </button>
             </section>
           )}

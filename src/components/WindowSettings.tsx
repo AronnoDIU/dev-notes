@@ -10,6 +10,7 @@ import {
   type WindowState,
 } from "../store/window";
 import type { SpellSettings, SuggestionSettings } from "../store/types";
+import { Icon } from "../design/Icon";
 
 interface WindowSettingsProps {
   state: WindowState;
@@ -36,93 +37,100 @@ export function WindowSettings({
 }: WindowSettingsProps) {
   return (
     <main className="settings-screen">
-      <header className="settings-header">
+      <header className="overlay-header">
         <button
           className="icon-button settings-back"
           type="button"
           onClick={onClose}
           aria-label="Back to notes"
+          title="Back to notes"
         >
-          ‹
+          <Icon name="back" />
         </button>
-        <div>
-          <p className="eyebrow">PANEL</p>
-          <h1>Settings</h1>
-        </div>
+        <h1>Settings</h1>
       </header>
-      <section className="settings-group" aria-label="Panel layout">
-        <label className="settings-field">
-          <span>Layout</span>
-          <select
-            value={state.layout_mode}
-            onChange={(event) => onSave(setLayoutMode(event.currentTarget.value as LayoutMode))}
-          >
-            <option value="full_height">Full height</option>
-            <option value="floating">Floating</option>
-          </select>
-        </label>
-        <label className="settings-field">
-          <span>Window level</span>
-          <select
-            value={state.window_level}
-            onChange={(event) => onSave(setWindowLevel(event.currentTarget.value as WindowLevel))}
-          >
-            <option value="always_on_top">Always on top</option>
-            <option value="desktop_widget">Desktop widget</option>
-          </select>
-        </label>
-        <label className="settings-field">
-          <span>Dock to monitor</span>
-          <select
-            value={state.monitor ?? ""}
-            onChange={(event) => onSave(setMonitor(event.currentTarget.value))}
-          >
-            {monitors.map((monitor) => (
-              <option key={monitor.id} value={monitor.id}>
-                {monitor.label}
-                {monitor.primary ? " · Primary" : ""}
-              </option>
-            ))}
-          </select>
-        </label>
-      </section>
-      <section className="settings-group">
-        <div className="settings-field">
-          <span>Panel width</span>
-          <div className="preset-group" role="group" aria-label="Panel width presets">
-            {(["S", "M", "L"] as const).map((preset) => (
-              <button
-                className={`preset-button ${state.width === presetWidth(preset) ? "is-active" : ""}`}
-                key={preset}
-                type="button"
-                aria-pressed={state.width === presetWidth(preset)}
-                onClick={() => onSave(setWidthPreset(preset))}
-              >
-                {preset}
-              </button>
-            ))}
+
+      <section className="settings-group" aria-labelledby="settings-panel">
+        <h2 id="settings-panel">Panel</h2>
+        <div className="settings-list">
+          <label className="settings-row">
+            <span className="settings-row-text">Layout</span>
+            <select
+              value={state.layout_mode}
+              onChange={(event) => onSave(setLayoutMode(event.currentTarget.value as LayoutMode))}
+            >
+              <option value="full_height">Full height</option>
+              <option value="floating">Floating</option>
+            </select>
+          </label>
+          <label className="settings-row">
+            <span className="settings-row-text">Window level</span>
+            <select
+              value={state.window_level}
+              onChange={(event) => onSave(setWindowLevel(event.currentTarget.value as WindowLevel))}
+            >
+              <option value="always_on_top">Always on top</option>
+              <option value="desktop_widget">Desktop widget</option>
+            </select>
+          </label>
+          <label className="settings-row">
+            <span className="settings-row-text">Dock to monitor</span>
+            <select
+              value={state.monitor ?? ""}
+              onChange={(event) => onSave(setMonitor(event.currentTarget.value))}
+            >
+              {monitors.map((monitor) => (
+                <option key={monitor.id} value={monitor.id}>
+                  {monitor.label}
+                  {monitor.primary ? " (primary)" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="settings-row">
+            <span className="settings-row-text" id="settings-width">
+              Width
+            </span>
+            <div className="segmented" role="group" aria-labelledby="settings-width">
+              {(["S", "M", "L"] as const).map((preset) => (
+                <button
+                  className={`preset-button ${state.width === presetWidth(preset) ? "is-active" : ""}`}
+                  key={preset}
+                  type="button"
+                  aria-pressed={state.width === presetWidth(preset)}
+                  title={`${presetWidth(preset)} px`}
+                  onClick={() => onSave(setWidthPreset(preset))}
+                >
+                  {{ S: "Narrow", M: "Medium", L: "Wide" }[preset]}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
-        <label className="autostart-option">
-          <span>
-            <strong>Start at login</strong>
-            <small>Restore the last panel state when you sign in.</small>
-          </span>
-          <input
-            type="checkbox"
-            checked={state.autostart}
-            onChange={(event) => onSave(setAutostartEnabled(event.currentTarget.checked))}
-          />
-        </label>
-      </section>
-      <section className="settings-group" aria-label="Writing assistance">
-        <div className="settings-field">
-          <label className="assistance-option">
-            <span>
-              <strong>Ghost-text suggestions</strong>
-              <small>Offline completions from your notes and the developer wordlist.</small>
+          <label className="settings-row autostart-option">
+            <span className="settings-row-text">
+              Start at login
+              <small>Opens the panel the way you left it.</small>
             </span>
             <input
+              className="switch"
+              type="checkbox"
+              checked={state.autostart}
+              onChange={(event) => onSave(setAutostartEnabled(event.currentTarget.checked))}
+            />
+          </label>
+        </div>
+      </section>
+
+      <section className="settings-group" aria-labelledby="settings-writing">
+        <h2 id="settings-writing">Writing</h2>
+        <div className="settings-list">
+          <label className="settings-row assistance-option">
+            <span className="settings-row-text">
+              Suggestions
+              <small>Ghost text from your notes and a developer word list. Tab accepts.</small>
+            </span>
+            <input
+              className="switch"
               type="checkbox"
               checked={suggestionSettings.enabled}
               onChange={(event) =>
@@ -133,8 +141,8 @@ export function WindowSettings({
               }
             />
           </label>
-          <label className="settings-field">
-            <span>Minimum suggestion prefix</span>
+          <label className="settings-row">
+            <span className="settings-row-text">Suggest after</span>
             <select
               value={suggestionSettings.minimum_prefix_length}
               onChange={(event) =>
@@ -151,14 +159,13 @@ export function WindowSettings({
               ))}
             </select>
           </label>
-        </div>
-        <div className="settings-field">
-          <label className="assistance-option">
-            <span>
-              <strong>Spellcheck</strong>
-              <small>Local en_US Hunspell dictionary; code-like words are ignored.</small>
+          <label className="settings-row assistance-option">
+            <span className="settings-row-text">
+              Spellcheck
+              <small>Checked on this device. Code-like words are skipped.</small>
             </span>
             <input
+              className="switch"
               type="checkbox"
               checked={spellSettings.enabled}
               onChange={(event) =>
@@ -169,28 +176,28 @@ export function WindowSettings({
               }
             />
           </label>
-          <label className="settings-field">
-            <span>Dictionary language</span>
+          <label className="settings-row">
+            <span className="settings-row-text">Dictionary</span>
             <select
               value={spellSettings.language}
               onChange={(event) =>
                 onSaveSpellSettings({ ...spellSettings, language: event.currentTarget.value })
               }
             >
-              <option value="en_US">English (United States)</option>
+              <option value="en_US">English (US)</option>
             </select>
           </label>
         </div>
         <button
-          className="preset-button"
+          className="secondary-button settings-action"
           type="button"
           onClick={onRebuildSuggestionIndex}
-          title="Rebuild the local autocomplete index from active notes and tasks"
+          title="Rebuilds the local suggestion index from your active notes and tasks"
         >
-          Rebuild suggestion vocabulary
+          Rebuild suggestions
         </button>
       </section>
-      <p className="settings-footnote">Panel size and position are saved automatically.</p>
+      <p className="settings-footnote">Panel size and position save automatically.</p>
     </main>
   );
 }

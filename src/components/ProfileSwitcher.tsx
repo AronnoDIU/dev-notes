@@ -1,6 +1,8 @@
 import { memo, type CSSProperties } from "react";
 import type { Profile } from "../store/types";
 import { PerfProfiler } from "../editor/PerfProfiler";
+import { onAccentColor } from "../design/color";
+import { Icon } from "../design/Icon";
 
 interface ProfileSwitcherProps {
   profiles: Profile[];
@@ -25,7 +27,10 @@ const ProfileTab = memo(function ProfileTab({
   pendingHighCount,
   onSelect,
 }: ProfileTabProps) {
-  const style = { "--profile-accent": profile.color } as CSSProperties;
+  const style = {
+    "--profile-accent": profile.color,
+    "--profile-on-accent": onAccentColor(profile.color),
+  } as CSSProperties;
   return (
     <button
       className={`profile-tab ${selected ? "is-active" : ""}`}
@@ -72,7 +77,7 @@ export const ProfileSwitcher = memo(function ProfileSwitcher({
           onClick={() => onSelect("all")}
         >
           <span className="profile-icon all-icon" aria-hidden="true">
-            ◷
+            <Icon name="all" />
           </span>
           <span>All notes</span>
           {allPendingHigh > 0 ? (
@@ -97,9 +102,12 @@ export const ProfileSwitcher = memo(function ProfileSwitcher({
           ))}
         </div>
         <button className="profile-add" type="button" onClick={onCreate}>
-          <span aria-hidden="true">＋</span> New profile
+          <span className="profile-icon all-icon" aria-hidden="true">
+            <Icon name="plus" />
+          </span>
+          New profile
         </button>
-        <p className="shortcut-hint">Switch profiles with Ctrl + Alt + 1–9</p>
+        <p className="shortcut-hint">Ctrl+Alt+1–9 switches profiles</p>
       </nav>
     </PerfProfiler>
   );

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { searchTasks } from "../store/ipc";
 import type { SearchHit } from "../store/types";
+import { Icon } from "../design/Icon";
 
 // Results must land within ~100 ms of the last keystroke (docs/perf-notes.md).
 // The FTS query costs < 1 ms; stale responses are dropped by request id.
@@ -111,39 +112,38 @@ export function SearchOverlay({ currentProfileId, onClose, onOpen }: SearchOverl
       aria-modal="true"
       aria-label="Search"
     >
-      <header className="phase2-overlay-header">
-        <div>
-          <p className="eyebrow">LOCAL SEARCH</p>
-          <h2>Find a task</h2>
-        </div>
-        <button className="icon-button" type="button" aria-label="Close search" onClick={onClose}>
-          ×
-        </button>
-      </header>
-      <label className="search-input-wrap">
-        <span aria-hidden="true">⌕</span>
+      <div className="search-input-wrap">
+        <Icon name="search" />
         <input
           ref={inputRef}
           value={query}
           onChange={(event) => setQuery(event.currentTarget.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Search tasks and titles…"
+          placeholder="Search tasks and note titles"
           aria-label="Search tasks and note titles"
           aria-controls="search-results"
           aria-activedescendant={
             flatHits[selectedIndex] ? `search-hit-${selectedIndex}` : undefined
           }
         />
-        <kbd>Esc</kbd>
-      </label>
-      <div className="search-scope" role="group" aria-label="Search scope">
+        <button
+          className="icon-button"
+          type="button"
+          aria-label="Close search"
+          title="Close (Esc)"
+          onClick={onClose}
+        >
+          <Icon name="close" />
+        </button>
+      </div>
+      <div className="segmented search-scope" role="group" aria-label="Search scope">
         <button
           type="button"
           className={scope === "current" ? "is-active" : ""}
           aria-pressed={scope === "current"}
           onClick={() => setScope("current")}
         >
-          Current profile
+          This profile
         </button>
         <button
           type="button"
@@ -162,13 +162,15 @@ export function SearchOverlay({ currentProfileId, onClose, onOpen }: SearchOverl
       >
         {loading ? (
           <p className="search-empty" role="status">
-            Searching locally…
+            Searching…
           </p>
         ) : null}
         {!loading && query.trim() && results.length === 0 ? (
-          <p className="search-empty">No matching tasks.</p>
+          <p className="search-empty">Nothing matches “{query.trim()}”.</p>
         ) : null}
-        {!query.trim() ? <p className="search-empty">Type to search notes and tasks.</p> : null}
+        {!query.trim() ? (
+          <p className="search-empty">Type to search tasks and note titles.</p>
+        ) : null}
         {groups.map((group) => (
           <section className="search-group" key={group.noteId} aria-label={group.title}>
             <h3>
@@ -196,7 +198,9 @@ export function SearchOverlay({ currentProfileId, onClose, onOpen }: SearchOverl
                   <span>
                     {renderHighlightedSnippet(hit.snippet || hit.taskText || "Matching note title")}
                   </span>
-                  <span className="search-result-priority">
+                  <span
+                    className={`search-result-priority ${hit.taskId ? `priority-${hit.priority}` : ""}`}
+                  >
                     {hit.taskId ? priorityName(hit.priority) : "Title"}
                   </span>
                 </button>
@@ -208,10 +212,10 @@ export function SearchOverlay({ currentProfileId, onClose, onOpen }: SearchOverl
       <footer className="search-footer">
         <span>
           <kbd>↑</kbd>
-          <kbd>↓</kbd> Navigate
+          <kbd>↓</kbd> Move
         </span>
         <span>
-          <kbd>↵</kbd> Open task
+          <kbd>Enter</kbd> Open
         </span>
       </footer>
     </div>
@@ -235,5 +239,5 @@ function renderHighlightedSnippet(snippet: string) {
 }
 
 function priorityName(priority: SearchHit["priority"]) {
-  return ["None", "Low", "Medium", "High"][priority];
+  return ["", "Low", "Medium", "High"][priority];
 }

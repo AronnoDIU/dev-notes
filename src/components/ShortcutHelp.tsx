@@ -1,4 +1,5 @@
 import { shortcutRegistry } from "../shortcuts/registry";
+import { Icon } from "../design/Icon";
 
 interface ShortcutHelpProps {
   onClose: () => void;
@@ -13,18 +14,15 @@ export function ShortcutHelp({ onClose }: ShortcutHelpProps) {
       aria-modal="true"
       aria-label="Keyboard shortcuts"
     >
-      <header className="phase2-overlay-header">
-        <div>
-          <p className="eyebrow">KEYBOARD FIRST</p>
-          <h2>Shortcuts</h2>
-        </div>
+      <header className="overlay-header">
+        <h2>Keyboard shortcuts</h2>
         <button
           className="icon-button"
           type="button"
           aria-label="Close shortcuts"
           onClick={onClose}
         >
-          ×
+          <Icon name="close" />
         </button>
       </header>
       <ul className="shortcut-list">
@@ -35,7 +33,7 @@ export function ShortcutHelp({ onClose }: ShortcutHelpProps) {
           </li>
         ))}
       </ul>
-      <p className="shortcut-help-note">Ghost text: Tab accepts; Esc dismisses it.</p>
+      <p className="shortcut-help-note">In a suggestion, Tab accepts it and Esc dismisses it.</p>
     </div>
   );
 }
