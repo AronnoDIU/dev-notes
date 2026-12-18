@@ -47,8 +47,20 @@ jobs:
           path: ${{ steps.build.outputs.snap }}
           if-no-files-found: error
 
-      - name: Publish to the Snap Store
+      - name: Check Snap Store credentials
+        id: store
         if: github.event_name == 'push' || inputs.publish
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_LOGIN_FILE }}
+        run: |
+          if [ -n "$SNAPCRAFT_STORE_CREDENTIALS" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::SNAPCRAFT_LOGIN_FILE secret is not set; the snap was built but not published."
+          fi
+
+      - name: Publish to the Snap Store
+        if: steps.store.outputs.ready == 'true'
         uses: snapcore/action-publish@v1
         env:
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_LOGIN_FILE }}
