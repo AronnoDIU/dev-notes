@@ -2,7 +2,8 @@
 name = "dev-notes"
 version = "0.1.0"
 description = "Offline-first developer notes and tasks"
-authors = ["you"]
+authors = ["Yeasir Arafat Aronno"]
+license = "MIT"
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html

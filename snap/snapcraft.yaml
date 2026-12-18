@@ -16,6 +16,7 @@ description: |
 
   Everything stays on your device: a local SQLite database, no account and no
   network access.
+license: MIT
 grade: stable
 confinement: strict
 compression: xz
