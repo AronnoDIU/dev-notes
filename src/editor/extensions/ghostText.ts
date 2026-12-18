@@ -209,7 +209,9 @@ export const GhostText = Extension.create<GhostTextOptions>({
           };
           const onCompositionEnd = () => {
             composing = false;
-            view.dispatch(view.state.tr.setMeta(ghostTextKey, { refresh: true } satisfies GhostMeta));
+            view.dispatch(
+              view.state.tr.setMeta(ghostTextKey, { refresh: true } satisfies GhostMeta),
+            );
           };
           const onBlur = () => {
             editorFocused = false;
@@ -218,7 +220,9 @@ export const GhostText = Extension.create<GhostTextOptions>({
           };
           const onFocus = () => {
             editorFocused = true;
-            view.dispatch(view.state.tr.setMeta(ghostTextKey, { refresh: true } satisfies GhostMeta));
+            view.dispatch(
+              view.state.tr.setMeta(ghostTextKey, { refresh: true } satisfies GhostMeta),
+            );
           };
           view.dom.addEventListener("compositionstart", onCompositionStart);
           view.dom.addEventListener("compositionend", onCompositionEnd);

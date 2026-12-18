@@ -193,10 +193,13 @@ export const Spellcheck = Extension.create<SpellcheckOptions>({
             };
             if (idleWindow.requestIdleCallback) {
               usesIdleCallback = true;
-              idleHandle = idleWindow.requestIdleCallback(() => {
-                idleHandle = null;
-                callback();
-              }, { timeout: 1_000 });
+              idleHandle = idleWindow.requestIdleCallback(
+                () => {
+                  idleHandle = null;
+                  callback();
+                },
+                { timeout: 1_000 },
+              );
             } else {
               usesIdleCallback = false;
               idleHandle = window.setTimeout(() => {
@@ -243,7 +246,11 @@ export const Spellcheck = Extension.create<SpellcheckOptions>({
                 const uniqueWords = [...new Set(ranges.map((range) => range.word))];
                 if (uniqueWords.length === 0 || composing || requestId !== activeRequestId) {
                   pendingParagraphs = [];
-                  activeView.dispatch(activeView.state.tr.setMeta(spellcheckKey, { clearPending: true } satisfies SpellMeta));
+                  activeView.dispatch(
+                    activeView.state.tr.setMeta(spellcheckKey, {
+                      clearPending: true,
+                    } satisfies SpellMeta),
+                  );
                   return;
                 }
                 const requestStartedAt = performance.now();

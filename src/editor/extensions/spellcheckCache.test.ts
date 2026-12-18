@@ -8,7 +8,9 @@ describe("SpellcheckCache", () => {
       Object.fromEntries(words.map((word) => [word, word.toLowerCase() !== "mispelled"])),
     );
 
-    await expect(cache.check("en_US", ["Mispelled", "mispelled", "correct"], lookup)).resolves.toEqual({
+    await expect(
+      cache.check("en_US", ["Mispelled", "mispelled", "correct"], lookup),
+    ).resolves.toEqual({
       Mispelled: false,
       mispelled: false,
       correct: true,

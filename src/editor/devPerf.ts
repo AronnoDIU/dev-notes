@@ -321,13 +321,13 @@ function observePerformanceEntries() {
             processingMs: processingMs === null ? null : Number(processingMs.toFixed(2)),
             interactionId: eventEntry.interactionId,
             target:
-              target?.getAttribute("aria-label") ??
-              target?.tagName ??
-              eventContext?.target ??
-              null,
+              target?.getAttribute("aria-label") ?? target?.tagName ?? eventContext?.target ?? null,
             taskId: taskRow?.dataset.taskId ?? eventContext?.taskId ?? null,
             stack: null,
-            nearbyOperations: nearbySlowOperations(entry.startTime, entry.startTime + entry.duration),
+            nearbyOperations: nearbySlowOperations(
+              entry.startTime,
+              entry.startTime + entry.duration,
+            ),
           };
           totals.eventEntries.push(item);
           console.warn("[DEV_PERF] event", item);
@@ -370,7 +370,7 @@ function rememberEventContext(event: Event) {
   const taskId = target?.closest<HTMLElement>("[data-task-id]")?.dataset.taskId ?? null;
   const label =
     target?.getAttribute("aria-label") ??
-    (taskId ? `task row ${taskId}` : target?.tagName.toLowerCase() ?? "unknown target");
+    (taskId ? `task row ${taskId}` : (target?.tagName.toLowerCase() ?? "unknown target"));
   eventContexts.push({ name: event.type, startTime: event.timeStamp, target: label, taskId });
   if (eventContexts.length > 200) eventContexts.shift();
   return { label, taskId };
@@ -562,5 +562,7 @@ function perCharacterMap(values: Record<string, number>, characters: number) {
 
 function percentile(values: number[], fraction: number) {
   if (values.length === 0) return 0;
-  return Number(values[Math.min(values.length - 1, Math.ceil(values.length * fraction) - 1)].toFixed(2));
+  return Number(
+    values[Math.min(values.length - 1, Math.ceil(values.length * fraction) - 1)].toFixed(2),
+  );
 }

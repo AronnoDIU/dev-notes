@@ -79,35 +79,35 @@ export const NoteList = memo(function NoteList({
   return (
     <PerfProfiler id="note-list">
       <section className="note-list" aria-label="Notes">
-      <div className="section-heading">
-        <span>YOUR NOTES</span>
-        <button
-          className="icon-button new-note-button"
-          type="button"
-          onClick={onCreate}
-          aria-label="Create note"
-          title="Create note"
-        >
-          ＋
-        </button>
-      </div>
-      {notes.length === 0 ? (
-        <p className="empty-list">Nothing here yet. Start with a new note.</p>
-      ) : (
-        <ul>
-          {notes.map((note) => (
-            <NoteListItem
-              key={note.id}
-              note={note}
-              profile={profilesById.get(note.profile_id)}
-              active={activeNoteId === note.id}
-              profiles={profiles}
-              onSelect={onSelect}
-              onMove={onMove}
-            />
-          ))}
-        </ul>
-      )}
+        <div className="section-heading">
+          <span>YOUR NOTES</span>
+          <button
+            className="icon-button new-note-button"
+            type="button"
+            onClick={onCreate}
+            aria-label="Create note"
+            title="Create note"
+          >
+            ＋
+          </button>
+        </div>
+        {notes.length === 0 ? (
+          <p className="empty-list">Nothing here yet. Start with a new note.</p>
+        ) : (
+          <ul>
+            {notes.map((note) => (
+              <NoteListItem
+                key={note.id}
+                note={note}
+                profile={profilesById.get(note.profile_id)}
+                active={activeNoteId === note.id}
+                profiles={profiles}
+                onSelect={onSelect}
+                onMove={onMove}
+              />
+            ))}
+          </ul>
+        )}
       </section>
     </PerfProfiler>
   );

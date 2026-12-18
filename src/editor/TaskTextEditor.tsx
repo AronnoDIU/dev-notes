@@ -229,10 +229,7 @@ export function TaskTextEditor({
       onBlur: () => {
         flushText(true);
         setSpellMenu(null);
-        callbacks.current.onBlurred(
-          callbacks.current.taskId,
-          editorRef.current?.getText() ?? "",
-        );
+        callbacks.current.onBlurred(callbacks.current.taskId, editorRef.current?.getText() ?? "");
       },
     },
     [taskId],
@@ -254,8 +251,10 @@ export function TaskTextEditor({
       previousSuggestions.enabled !== suggestionSettings.enabled ||
       previousSuggestions.minimum_prefix_length !== suggestionSettings.minimum_prefix_length;
     const spellSettingsChanged =
-      previousSpell.enabled !== spellSettings.enabled || previousSpell.language !== spellSettings.language;
-    const suggestionIndexChanged = previousSuggestionIndexVersion.current !== suggestionIndexVersion;
+      previousSpell.enabled !== spellSettings.enabled ||
+      previousSpell.language !== spellSettings.language;
+    const suggestionIndexChanged =
+      previousSuggestionIndexVersion.current !== suggestionIndexVersion;
     previousSuggestionSettings.current = suggestionSettings;
     previousSpellSettings.current = spellSettings;
     previousSuggestionIndexVersion.current = suggestionIndexVersion;
@@ -368,37 +367,37 @@ export function TaskTextEditor({
   return (
     <PerfProfiler id="task-editor">
       <div className="task-editor-wrap">
-      <EditorContent editor={editor} />
-      {spellMenu ? (
-        <div
-          className="spell-context-menu"
-          role="menu"
-          aria-label={`Spelling suggestions for ${spellMenu.word}`}
-          style={{
-            left: Math.max(4, Math.min(spellMenu.x, window.innerWidth - 210)),
-            top: Math.max(4, Math.min(spellMenu.y, window.innerHeight - 190)),
-          }}
-          onMouseDown={(event) => event.preventDefault()}
-        >
-          {spellMenu.loading ? <span role="status">Checking…</span> : null}
-          {spellMenu.suggestions.map((suggestion) => (
-            <button
-              key={suggestion}
-              type="button"
-              role="menuitem"
-              onClick={() => replaceWord(suggestion)}
-            >
-              {suggestion}
+        <EditorContent editor={editor} />
+        {spellMenu ? (
+          <div
+            className="spell-context-menu"
+            role="menu"
+            aria-label={`Spelling suggestions for ${spellMenu.word}`}
+            style={{
+              left: Math.max(4, Math.min(spellMenu.x, window.innerWidth - 210)),
+              top: Math.max(4, Math.min(spellMenu.y, window.innerHeight - 190)),
+            }}
+            onMouseDown={(event) => event.preventDefault()}
+          >
+            {spellMenu.loading ? <span role="status">Checking…</span> : null}
+            {spellMenu.suggestions.map((suggestion) => (
+              <button
+                key={suggestion}
+                type="button"
+                role="menuitem"
+                onClick={() => replaceWord(suggestion)}
+              >
+                {suggestion}
+              </button>
+            ))}
+            <button type="button" role="menuitem" onClick={() => void addWordToDictionary()}>
+              Add “{spellMenu.word}” to dictionary
             </button>
-          ))}
-          <button type="button" role="menuitem" onClick={() => void addWordToDictionary()}>
-            Add “{spellMenu.word}” to dictionary
-          </button>
-          <button type="button" role="menuitem" onClick={() => ignoreWord(spellMenu.word)}>
-            Ignore
-          </button>
-        </div>
-      ) : null}
+            <button type="button" role="menuitem" onClick={() => ignoreWord(spellMenu.word)}>
+              Ignore
+            </button>
+          </div>
+        ) : null}
       </div>
     </PerfProfiler>
   );

@@ -65,41 +65,41 @@ export const ProfileSwitcher = memo(function ProfileSwitcher({
   return (
     <PerfProfiler id="badges">
       <nav className="profile-switcher" aria-label="Profiles">
-      <button
-        className={`profile-tab all-tab ${selectedProfile === "all" ? "is-active" : ""}`}
-        type="button"
-        aria-current={selectedProfile === "all" ? "page" : undefined}
-        onClick={() => onSelect("all")}
-      >
-        <span className="profile-icon all-icon" aria-hidden="true">
-          ◷
-        </span>
-        <span>All notes</span>
-        {allPendingHigh > 0 ? (
-          <span
-            className="profile-high-badge"
-            aria-label={`${allPendingHigh} pending high-priority tasks`}
-          >
-            {allPendingHigh}
+        <button
+          className={`profile-tab all-tab ${selectedProfile === "all" ? "is-active" : ""}`}
+          type="button"
+          aria-current={selectedProfile === "all" ? "page" : undefined}
+          onClick={() => onSelect("all")}
+        >
+          <span className="profile-icon all-icon" aria-hidden="true">
+            ◷
           </span>
-        ) : null}
-      </button>
-      <div className="profile-tab-list">
-        {profiles.map((profile, index) => (
-          <ProfileTab
-            key={profile.id}
-            profile={profile}
-            index={index}
-            selected={selectedProfile === profile.id}
-            pendingHighCount={pendingHighCounts[profile.id] ?? 0}
-            onSelect={onSelect}
-          />
-        ))}
-      </div>
-      <button className="profile-add" type="button" onClick={onCreate}>
-        <span aria-hidden="true">＋</span> New profile
-      </button>
-      <p className="shortcut-hint">Switch profiles with Ctrl + Alt + 1–9</p>
+          <span>All notes</span>
+          {allPendingHigh > 0 ? (
+            <span
+              className="profile-high-badge"
+              aria-label={`${allPendingHigh} pending high-priority tasks`}
+            >
+              {allPendingHigh}
+            </span>
+          ) : null}
+        </button>
+        <div className="profile-tab-list">
+          {profiles.map((profile, index) => (
+            <ProfileTab
+              key={profile.id}
+              profile={profile}
+              index={index}
+              selected={selectedProfile === profile.id}
+              pendingHighCount={pendingHighCounts[profile.id] ?? 0}
+              onSelect={onSelect}
+            />
+          ))}
+        </div>
+        <button className="profile-add" type="button" onClick={onCreate}>
+          <span aria-hidden="true">＋</span> New profile
+        </button>
+        <p className="shortcut-hint">Switch profiles with Ctrl + Alt + 1–9</p>
       </nav>
     </PerfProfiler>
   );

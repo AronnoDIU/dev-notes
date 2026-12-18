@@ -77,7 +77,9 @@ async function handleInvoke(command: string, args: Record<string, unknown>): Pro
     case "list_all_view_tasks":
       return tasks;
     case "list_all_view_notes":
-      return [{ note, profileName: profile.name, profileColor: profile.color } satisfies AllViewNote];
+      return [
+        { note, profileName: profile.name, profileColor: profile.color } satisfies AllViewNote,
+      ];
     case "get_all_view_filters":
       return allViewFilters;
     case "save_all_view_filters":
@@ -204,14 +206,20 @@ function buildSuggestionIndexSnapshot(): SuggestionIndexSnapshot {
 
   for (const word of ["deploy", "developer", "development", "react", "tauri", "typescript"]) {
     const stats = terms.get(word);
-    terms.set(word, stats ? { ...stats, developer: true } : { frequency: 0, updated_at: 0, developer: true });
+    terms.set(
+      word,
+      stats ? { ...stats, developer: true } : { frequency: 0, updated_at: 0, developer: true },
+    );
   }
 
   return {
-    terms: [...terms].map(([word, stats]) => ({ word, ...stats })).sort((left, right) => left.word.localeCompare(right.word)),
+    terms: [...terms]
+      .map(([word, stats]) => ({ word, ...stats }))
+      .sort((left, right) => left.word.localeCompare(right.word)),
     bigrams: [...bigrams.values()].sort(
       (left, right) =>
-        left.previous_word.localeCompare(right.previous_word) || left.word.localeCompare(right.word),
+        left.previous_word.localeCompare(right.previous_word) ||
+        left.word.localeCompare(right.word),
     ),
     dismissals: { ...suggestionDismissals },
   };

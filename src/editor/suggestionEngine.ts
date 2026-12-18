@@ -117,29 +117,31 @@ export class SuggestionEngine {
       collect(node, normalizedPrefix);
     }
 
-    return candidates
-      .filter(({ word }) => (this.dismissals.get(word) ?? 0) < 3)
-      .map(({ word, stats }) => {
-        const bigram = normalizedPrevious
-          ? this.bigrams.get(bigramKey(normalizedPrevious, word))
-          : undefined;
-        if (normalizedPrefix.length === 0 && !bigram) return null;
-        const ageDays = Math.max(0, now - stats.updated_at) / 86_400;
-        const recency = stats.updated_at === 0 ? 0 : Math.floor(100 / (Math.floor(ageDays) + 1));
-        const bigramScore = (bigram?.frequency ?? 0) * 25;
-        const completionQuality = Math.floor(100 / ([...word].length + 1));
-        const score =
-          stats.frequency * 10 +
-          recency +
-          bigramScore +
-          completionQuality +
-          Number(stats.developer);
-        return { word, score };
-      })
-      .filter((candidate): candidate is { word: string; score: number } => candidate !== null)
-      .sort((left, right) =>
-        right.score - left.score || compareCodePoints(left.word, right.word),
-      )[0]?.word ?? null;
+    return (
+      candidates
+        .filter(({ word }) => (this.dismissals.get(word) ?? 0) < 3)
+        .map(({ word, stats }) => {
+          const bigram = normalizedPrevious
+            ? this.bigrams.get(bigramKey(normalizedPrevious, word))
+            : undefined;
+          if (normalizedPrefix.length === 0 && !bigram) return null;
+          const ageDays = Math.max(0, now - stats.updated_at) / 86_400;
+          const recency = stats.updated_at === 0 ? 0 : Math.floor(100 / (Math.floor(ageDays) + 1));
+          const bigramScore = (bigram?.frequency ?? 0) * 25;
+          const completionQuality = Math.floor(100 / ([...word].length + 1));
+          const score =
+            stats.frequency * 10 +
+            recency +
+            bigramScore +
+            completionQuality +
+            Number(stats.developer);
+          return { word, score };
+        })
+        .filter((candidate): candidate is { word: string; score: number } => candidate !== null)
+        .sort(
+          (left, right) => right.score - left.score || compareCodePoints(left.word, right.word),
+        )[0]?.word ?? null
+    );
   }
 
   private setTerm(word: string, stats: WordStats | null) {
@@ -228,7 +230,8 @@ function compareCodePoints(left: string, right: string) {
   const rightCharacters = [...right];
   const length = Math.min(leftCharacters.length, rightCharacters.length);
   for (let index = 0; index < length; index += 1) {
-    const difference = leftCharacters[index].codePointAt(0)! - rightCharacters[index].codePointAt(0)!;
+    const difference =
+      leftCharacters[index].codePointAt(0)! - rightCharacters[index].codePointAt(0)!;
     if (difference !== 0) return difference;
   }
   return leftCharacters.length - rightCharacters.length;

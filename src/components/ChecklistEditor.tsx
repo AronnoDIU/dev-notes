@@ -148,9 +148,7 @@ const TaskRow = memo(function TaskRow({
         onClick={() => onChange(task.id, { priority: ((task.priority + 1) % 4) as Priority }, true)}
       >
         <span className="priority-mark" aria-hidden="true" />
-        {task.priority === 0
-          ? "Priority"
-          : priorityNames[task.priority].replace(" priority", "")}
+        {task.priority === 0 ? "Priority" : priorityNames[task.priority].replace(" priority", "")}
       </button>
       <button
         className="task-delete"
@@ -227,7 +225,10 @@ export const ChecklistEditor = memo(function ChecklistEditor({
     [sortMode, tasks],
   );
   const numbers = useMemo(() => taskNumbers(orderedTasks), [orderedTasks]);
-  const orderedTaskIds = useMemo(() => orderedTasks.map((task) => task.id).join("\u0000"), [orderedTasks]);
+  const orderedTaskIds = useMemo(
+    () => orderedTasks.map((task) => task.id).join("\u0000"),
+    [orderedTasks],
+  );
   const taskIdSet = useMemo(() => new Set(orderedTasks.map((task) => task.id)), [orderedTasks]);
   const rowIndexes = useMemo(
     () => new Map(orderedTasks.map((task, index) => [task.id, index])),
@@ -257,10 +258,7 @@ export const ChecklistEditor = memo(function ChecklistEditor({
       list.getBoundingClientRect().top -
       container.getBoundingClientRect().top +
       container.scrollTop;
-    const viewportTop = Math.max(
-      0,
-      container.scrollTop - listTop - VIRTUAL_OVERSCAN_PX,
-    );
+    const viewportTop = Math.max(0, container.scrollTop - listTop - VIRTUAL_OVERSCAN_PX);
     const viewportBottom = Math.max(
       viewportTop,
       container.scrollTop + container.clientHeight - listTop + VIRTUAL_OVERSCAN_PX,
@@ -279,7 +277,11 @@ export const ChecklistEditor = memo(function ChecklistEditor({
     if (Math.abs(difference) < 0.5) return;
     rowHeights.current.set(taskId, height);
     const rowIndex = rowIndexesRef.current.get(taskId);
-    if (rowIndex !== undefined && rowIndex < visibleRangeRef.current.start && scrollContainer.current) {
+    if (
+      rowIndex !== undefined &&
+      rowIndex < visibleRangeRef.current.start &&
+      scrollContainer.current
+    ) {
       scrollContainer.current.scrollTop += difference;
     }
     if (layoutUpdateFrame.current !== null) return;
@@ -380,7 +382,11 @@ export const ChecklistEditor = memo(function ChecklistEditor({
     <PerfProfiler id="editor">
       <div className="checklist" ref={checklistRef}>
         <div className="task-list-viewport" role="list" aria-label="Tasks" ref={taskListRef}>
-          <div className="task-list-spacer" aria-hidden="true" style={{ height: virtualLayout.offsets[visibleRange.start] ?? 0 }} />
+          <div
+            className="task-list-spacer"
+            aria-hidden="true"
+            style={{ height: virtualLayout.offsets[visibleRange.start] ?? 0 }}
+          />
           {orderedTasks.slice(visibleRange.start, visibleRange.end).map((task, index) => (
             <TaskRow
               key={task.id}
@@ -421,10 +427,7 @@ export const ChecklistEditor = memo(function ChecklistEditor({
 
 function textOffsetAtPoint(element: HTMLElement, x: number, y: number): number | null {
   const caretDocument = document as Document & {
-    caretPositionFromPoint?: (
-      x: number,
-      y: number,
-    ) => { offsetNode: Node; offset: number } | null;
+    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
     caretRangeFromPoint?: (x: number, y: number) => Range | null;
   };
   const caretPosition = caretDocument.caretPositionFromPoint?.(x, y);

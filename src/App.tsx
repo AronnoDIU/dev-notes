@@ -67,8 +67,7 @@ import {
 import "./App.css";
 
 const profileColors = ["#7968f5", "#e17d54", "#358e80", "#c55d91", "#6687ca"];
-const performanceDiagnosticsEnabled =
-  import.meta.env.DEV || import.meta.env.VITE_DEV_PERF === "1";
+const performanceDiagnosticsEnabled = import.meta.env.DEV || import.meta.env.VITE_DEV_PERF === "1";
 
 declare global {
   interface Window {
@@ -85,8 +84,9 @@ function formatNoteTitle(): string {
 
 function relayDevPerf(message: unknown) {
   if (!performanceDiagnosticsEnabled || import.meta.env.VITE_DEV_PERF !== "1") return;
-  void reportDevPerf(JSON.stringify(message))
-    .catch((reason: unknown) => console.warn("[DEV_PERF] report relay failed", String(reason)));
+  void reportDevPerf(JSON.stringify(message)).catch((reason: unknown) =>
+    console.warn("[DEV_PERF] report relay failed", String(reason)),
+  );
 }
 
 function WorkspaceApp() {
@@ -156,9 +156,9 @@ function WorkspaceApp() {
   const persistedTaskText = useRef(new Map<string, string>());
   const persistedNoteTitle = useRef(new Map<string, string>());
   const suggestionIndexLoad = useRef<ReturnType<typeof getSuggestionIndexSnapshot> | null>(null);
-  const initialSettingsLoad = useRef<
-    Promise<[AllViewFilters, SuggestionSettings, SpellSettings]> | null
-  >(null);
+  const initialSettingsLoad = useRef<Promise<
+    [AllViewFilters, SuggestionSettings, SpellSettings]
+  > | null>(null);
   const initialWindowLoad = useRef<Promise<[WindowState, MonitorInfo[]]> | null>(null);
   const suggestionIndexReady = useRef(false);
   const performanceFixtureSeeded = useRef(false);
@@ -699,12 +699,7 @@ function WorkspaceApp() {
         const task = await createTask(activeNoteId, "", position, currentTask?.priority ?? 0);
         persistedTaskText.current.set(task.id, task.text);
         if (suggestionIndexReady.current) {
-          suggestionEngine.replaceDocument(
-            `task:${task.id}`,
-            "",
-            task.text,
-            task.updated_at,
-          );
+          suggestionEngine.replaceDocument(`task:${task.id}`, "", task.text, task.updated_at);
         }
         const shiftedPositions = new Map(displaced.map((item) => [item.id, item.position + 1]));
         if (displaced.length > 0) {
@@ -997,7 +992,11 @@ function WorkspaceApp() {
       const interval = window.setInterval(() => {
         const editor = window.__DEV_PERF_EDITOR__;
         const focusRequired = import.meta.env.VITE_DEV_PERF_REQUIRE_FOCUS === "1";
-        if (!editor || (focusRequired && !document.hasFocus()) || performanceBenchmarkStarted.current)
+        if (
+          !editor ||
+          (focusRequired && !document.hasFocus()) ||
+          performanceBenchmarkStarted.current
+        )
           return;
         performanceBenchmarkStarted.current = true;
         window.clearInterval(interval);
@@ -1006,18 +1005,12 @@ function WorkspaceApp() {
           if (!currentEditor) return;
           void currentEditor.typeText("des mispelled").then((observations) => {
             console.info("[DEV_PERF] synthetic typing observations", observations);
-            window.setTimeout(
-              () => {
-                relayDevPerf({ event: "synthetic-typing-observations", observations });
-                if (run === "all") {
-                  window.setTimeout(
-                    () => window.__DEV_PERF_APP__?.runSettingsBenchmark(true),
-                    300,
-                  );
-                }
-              },
-              1_200,
-            );
+            window.setTimeout(() => {
+              relayDevPerf({ event: "synthetic-typing-observations", observations });
+              if (run === "all") {
+                window.setTimeout(() => window.__DEV_PERF_APP__?.runSettingsBenchmark(true), 300);
+              }
+            }, 1_200);
           });
         }, 1_500);
       }, 100);
@@ -1095,7 +1088,9 @@ function WorkspaceApp() {
     if (!activeNoteId || !window.confirm("Move this note to the trash?")) return;
     const noteId = activeNoteId;
     const previousTitle =
-      persistedNoteTitle.current.get(noteId) ?? notes.find((note) => note.id === noteId)?.title ?? "";
+      persistedNoteTitle.current.get(noteId) ??
+      notes.find((note) => note.id === noteId)?.title ??
+      "";
     const noteTasks = tasksRef.current.filter((task) => task.note_id === noteId);
     try {
       await deleteNote(noteId);
@@ -1200,311 +1195,317 @@ function WorkspaceApp() {
 
   return (
     <PerfProfiler id="app-shell">
-    <div
-      className={`app-shell panel-app ${slidingOut ? "is-sliding-out" : ""}`}
-      style={shellStyle}
-      onTransitionEnd={handleTransitionEnd}
-    >
-      {showNotesList ? (
-        <aside className="sidebar">
-          <a className="brand" href="#workspace" aria-label="Daymark home">
-            <span className="brand-mark" aria-hidden="true">
-              d.
-            </span>
-            <span>daymark</span>
-            <span className="brand-beta">LOCAL</span>
-          </a>
-          <div className="panel-toolbar-controls">
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Search tasks and notes"
-              title="Search · Ctrl+K"
-              onClick={() => setSearchOpen(true)}
-            >
-              ⌕
-            </button>
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Open settings"
-              onClick={() => {
-                window.__DEV_PERF__?.sample("settings-open");
-                setSettingsOpen(true);
-              }}
-            >
-              ⚙
-            </button>
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Hide panel"
-              onClick={() => void hidePanel().catch((reason: unknown) => setError(String(reason)))}
-            >
-              ‹
-            </button>
-          </div>
-          <ProfileSwitcher
-            profiles={profiles}
-            selectedProfile={selectedProfile}
-            pendingHighCounts={pendingHighCounts}
-            onSelect={handleProfileSelect}
-            onCreate={handleProfileCreate}
-          />
-          {selectedProfile === "all" ? (
-            <AllViewFiltersPanel
-              filters={allViewFilters}
-              profiles={profiles}
-              onChange={setAllViewFilters}
-            />
-          ) : null}
-          <NoteList
-            notes={visibleNotes}
-            profiles={profiles}
-            activeNoteId={activeNoteId}
-            onSelect={handleNoteSelect}
-            onCreate={handleNoteCreate}
-            onMove={handleNoteMove}
-          />
-          <div className="sidebar-footer">
-            <span className="offline-indicator" aria-hidden="true" />
-            <span>Stored on this device</span>
-            <span className="footer-key">⌘</span>
-          </div>
-        </aside>
-      ) : null}
-
-      <main className={`workspace ${showNotesList ? "workspace-hidden" : ""}`} id="workspace">
-        <PerfProfiler id="header">
-        <header
-          className={`topbar ${windowState?.layout_mode === "floating" ? "is-draggable" : ""}`}
-          onPointerDown={handlePanelPointerDown}
-          onPointerMove={handlePanelPointerMove}
-          onPointerUp={handlePanelPointerUp}
-          onPointerCancel={handlePanelPointerUp}
-        >
-          <button
-            className="icon-button notes-back"
-            type="button"
-            aria-label="Show notes"
-            onClick={() => setShowNotesList(true)}
-          >
-            ‹
-          </button>
-          <div className="breadcrumbs">
-            <span>
-              {selectedProfile === "all"
-                ? "All profiles"
-                : profiles.find((item) => item.id === selectedProfile)?.name}
-            </span>
-            <span className="breadcrumb-divider">/</span>
-            <span className="breadcrumb-current">{activeNote ? "Note" : "Workspace"}</span>
-          </div>
-          <div className="topbar-right">
-            <button
-              className="icon-button"
-              type="button"
-              aria-label="Panel size presets"
-              onClick={() => setSizeMenuOpen((open) => !open)}
-            >
-              ↔
-            </button>
-            {sizeMenuOpen ? (
-              <div className="size-menu" role="menu" aria-label="Panel width presets">
-                {(["S", "M", "L"] as const).map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setSizeMenuOpen(false);
-                      saveWindowState(setWidthPreset(preset));
-                    }}
-                  >
-                    {preset} <span>{{ S: 260, M: 340, L: 460 }[preset]} px</span>
-                  </button>
-                ))}
-              </div>
-            ) : null}
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Open settings"
-              onClick={() => {
-                window.__DEV_PERF__?.sample("settings-open");
-                setSettingsOpen(true);
-              }}
-            >
-              ⚙
-            </button>
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Hide panel"
-              onClick={() => void hidePanel().catch((reason: unknown) => setError(String(reason)))}
-            >
-              ‹
-            </button>
-          </div>
-        </header>
-        </PerfProfiler>
-
-        {error ? (
-          <div className="error-banner" role="alert">
-            <span>{error}</span>
-            <button type="button" onClick={() => setError(null)} aria-label="Dismiss error">
-              ×
-            </button>
-          </div>
-        ) : null}
-
-        {loading ? (
-          <div className="loading-state" role="status">
-            Opening your local workspace…
-          </div>
-        ) : activeNote ? (
-          <article className="note-page">
-            <div className="note-meta">
-              <span className="note-meta-icon" aria-hidden="true">
-                ✦
+      <div
+        className={`app-shell panel-app ${slidingOut ? "is-sliding-out" : ""}`}
+        style={shellStyle}
+        onTransitionEnd={handleTransitionEnd}
+      >
+        {showNotesList ? (
+          <aside className="sidebar">
+            <a className="brand" href="#workspace" aria-label="Daymark home">
+              <span className="brand-mark" aria-hidden="true">
+                d.
               </span>
-              <span>
-                {profiles.find((item) => item.id === activeNote.profile_id)?.name ?? "Personal"}
-              </span>
-              <span className="meta-dot">·</span>
-              <span>
-                Updated{" "}
-                {new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
-                  new Date(activeNote.updated_at * 1000),
-                )}
-              </span>
+              <span>daymark</span>
+              <span className="brand-beta">LOCAL</span>
+            </a>
+            <div className="panel-toolbar-controls">
               <button
-                className="delete-note-button"
                 type="button"
-                onClick={() => void handleDeleteNote()}
+                className="icon-button"
+                aria-label="Search tasks and notes"
+                title="Search · Ctrl+K"
+                onClick={() => setSearchOpen(true)}
               >
-                Move to trash
+                ⌕
+              </button>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Open settings"
+                onClick={() => {
+                  window.__DEV_PERF__?.sample("settings-open");
+                  setSettingsOpen(true);
+                }}
+              >
+                ⚙
+              </button>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Hide panel"
+                onClick={() =>
+                  void hidePanel().catch((reason: unknown) => setError(String(reason)))
+                }
+              >
+                ‹
               </button>
             </div>
-            <input
-              className="note-title"
-              aria-label="Note title"
-              value={activeNote.title}
-              onChange={(event) => handleTitleChange(event.currentTarget.value)}
-              onBlur={(event) => void handleTitleBlur(event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") event.currentTarget.blur();
-              }}
-              placeholder="Untitled note"
+            <ProfileSwitcher
+              profiles={profiles}
+              selectedProfile={selectedProfile}
+              pendingHighCounts={pendingHighCounts}
+              onSelect={handleProfileSelect}
+              onCreate={handleProfileCreate}
             />
-            <p className="note-description">A small list of things worth your attention.</p>
-
-            <div className="task-section-heading">
-              <span>CHECKLIST</span>
-              <span>
-                {tasks.length} {tasks.length === 1 ? "TASK" : "TASKS"}
-              </span>
-            </div>
-            <ChecklistEditor
-              tasks={tasks}
-              editorStore={taskEditorStore}
-              onChange={changeTask}
-              onAddTask={addTask}
-              onDeleteTask={deleteTaskCallback}
-              focusTaskId={focusTaskId}
-              onTaskFocused={handleTaskFocused}
-              onMoveTask={handleMoveTask}
-              sortMode={selectedProfile === "all" ? allViewFilters.sort : "priority"}
-              highlightedTaskId={highlightedTaskId}
+            {selectedProfile === "all" ? (
+              <AllViewFiltersPanel
+                filters={allViewFilters}
+                profiles={profiles}
+                onChange={setAllViewFilters}
+              />
+            ) : null}
+            <NoteList
+              notes={visibleNotes}
+              profiles={profiles}
+              activeNoteId={activeNoteId}
+              onSelect={handleNoteSelect}
+              onCreate={handleNoteCreate}
+              onMove={handleNoteMove}
             />
+            <div className="sidebar-footer">
+              <span className="offline-indicator" aria-hidden="true" />
+              <span>Stored on this device</span>
+              <span className="footer-key">⌘</span>
+            </div>
+          </aside>
+        ) : null}
 
-            <div className="editor-footnote">
-              <span className="keyboard-key">Enter</span> new task
-              <span className="footnote-divider">·</span>
-              <span className="keyboard-key">Ctrl 1–3</span> set priority
-              <span className="footnote-divider">·</span>
-              <span>Changes save locally as you work</span>
-            </div>
-          </article>
-        ) : (
-          <section className="welcome-state">
-            <div className="welcome-orbit" aria-hidden="true">
-              <span>✦</span>
-            </div>
-            <p className="eyebrow">A LITTLE SPACE TO THINK</p>
-            <h1>{visibleNotes.length ? "Choose a note" : "Make room for what matters."}</h1>
-            <p>
-              {visibleNotes.length
-                ? "Select a note from the sidebar, or start a fresh one."
-                : "Your notes stay on this device, ready whenever you are."}
-            </p>
-            <button
-              className="primary-button"
-              type="button"
-              onClick={() => void handleCreateNote()}
+        <main className={`workspace ${showNotesList ? "workspace-hidden" : ""}`} id="workspace">
+          <PerfProfiler id="header">
+            <header
+              className={`topbar ${windowState?.layout_mode === "floating" ? "is-draggable" : ""}`}
+              onPointerDown={handlePanelPointerDown}
+              onPointerMove={handlePanelPointerMove}
+              onPointerUp={handlePanelPointerUp}
+              onPointerCancel={handlePanelPointerUp}
             >
-              <span aria-hidden="true">＋</span> Create your first note
-            </button>
-          </section>
-        )}
-      </main>
-      {searchOpen ? (
-        <SearchOverlay
-          currentProfileId={
-            selectedProfile === "all"
-              ? (activeNote?.profile_id ?? profiles.find((profile) => profile.is_default)?.id ?? "")
-              : selectedProfile
-          }
-          onClose={() => setSearchOpen(false)}
-          onOpen={handleSearchOpen}
-        />
-      ) : null}
-      {shortcutHelpOpen ? <ShortcutHelp onClose={() => setShortcutHelpOpen(false)} /> : null}
-      {settingsOpen ? (
-        <div className="settings-overlay">
-          {windowState ? (
-            <WindowSettings
-              state={windowState}
-              monitors={monitors}
-              onClose={() => setSettingsOpen(false)}
-              onSave={saveWindowState}
-              suggestionSettings={suggestionSettings}
-              spellSettings={spellSettings}
-              onSaveSuggestionSettings={(settings) => void handleSaveSuggestionSettings(settings)}
-              onSaveSpellSettings={(settings) => void handleSaveSpellSettings(settings)}
-              onRebuildSuggestionIndex={() => void handleRebuildSuggestionIndex()}
-            />
-          ) : (
-            <div className="loading-state" role="status">
-              Loading panel settings…
+              <button
+                className="icon-button notes-back"
+                type="button"
+                aria-label="Show notes"
+                onClick={() => setShowNotesList(true)}
+              >
+                ‹
+              </button>
+              <div className="breadcrumbs">
+                <span>
+                  {selectedProfile === "all"
+                    ? "All profiles"
+                    : profiles.find((item) => item.id === selectedProfile)?.name}
+                </span>
+                <span className="breadcrumb-divider">/</span>
+                <span className="breadcrumb-current">{activeNote ? "Note" : "Workspace"}</span>
+              </div>
+              <div className="topbar-right">
+                <button
+                  className="icon-button"
+                  type="button"
+                  aria-label="Panel size presets"
+                  onClick={() => setSizeMenuOpen((open) => !open)}
+                >
+                  ↔
+                </button>
+                {sizeMenuOpen ? (
+                  <div className="size-menu" role="menu" aria-label="Panel width presets">
+                    {(["S", "M", "L"] as const).map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setSizeMenuOpen(false);
+                          saveWindowState(setWidthPreset(preset));
+                        }}
+                      >
+                        {preset} <span>{{ S: 260, M: 340, L: 460 }[preset]} px</span>
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="Open settings"
+                  onClick={() => {
+                    window.__DEV_PERF__?.sample("settings-open");
+                    setSettingsOpen(true);
+                  }}
+                >
+                  ⚙
+                </button>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="Hide panel"
+                  onClick={() =>
+                    void hidePanel().catch((reason: unknown) => setError(String(reason)))
+                  }
+                >
+                  ‹
+                </button>
+              </div>
+            </header>
+          </PerfProfiler>
+
+          {error ? (
+            <div className="error-banner" role="alert">
+              <span>{error}</span>
+              <button type="button" onClick={() => setError(null)} aria-label="Dismiss error">
+                ×
+              </button>
             </div>
+          ) : null}
+
+          {loading ? (
+            <div className="loading-state" role="status">
+              Opening your local workspace…
+            </div>
+          ) : activeNote ? (
+            <article className="note-page">
+              <div className="note-meta">
+                <span className="note-meta-icon" aria-hidden="true">
+                  ✦
+                </span>
+                <span>
+                  {profiles.find((item) => item.id === activeNote.profile_id)?.name ?? "Personal"}
+                </span>
+                <span className="meta-dot">·</span>
+                <span>
+                  Updated{" "}
+                  {new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
+                    new Date(activeNote.updated_at * 1000),
+                  )}
+                </span>
+                <button
+                  className="delete-note-button"
+                  type="button"
+                  onClick={() => void handleDeleteNote()}
+                >
+                  Move to trash
+                </button>
+              </div>
+              <input
+                className="note-title"
+                aria-label="Note title"
+                value={activeNote.title}
+                onChange={(event) => handleTitleChange(event.currentTarget.value)}
+                onBlur={(event) => void handleTitleBlur(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") event.currentTarget.blur();
+                }}
+                placeholder="Untitled note"
+              />
+              <p className="note-description">A small list of things worth your attention.</p>
+
+              <div className="task-section-heading">
+                <span>CHECKLIST</span>
+                <span>
+                  {tasks.length} {tasks.length === 1 ? "TASK" : "TASKS"}
+                </span>
+              </div>
+              <ChecklistEditor
+                tasks={tasks}
+                editorStore={taskEditorStore}
+                onChange={changeTask}
+                onAddTask={addTask}
+                onDeleteTask={deleteTaskCallback}
+                focusTaskId={focusTaskId}
+                onTaskFocused={handleTaskFocused}
+                onMoveTask={handleMoveTask}
+                sortMode={selectedProfile === "all" ? allViewFilters.sort : "priority"}
+                highlightedTaskId={highlightedTaskId}
+              />
+
+              <div className="editor-footnote">
+                <span className="keyboard-key">Enter</span> new task
+                <span className="footnote-divider">·</span>
+                <span className="keyboard-key">Ctrl 1–3</span> set priority
+                <span className="footnote-divider">·</span>
+                <span>Changes save locally as you work</span>
+              </div>
+            </article>
+          ) : (
+            <section className="welcome-state">
+              <div className="welcome-orbit" aria-hidden="true">
+                <span>✦</span>
+              </div>
+              <p className="eyebrow">A LITTLE SPACE TO THINK</p>
+              <h1>{visibleNotes.length ? "Choose a note" : "Make room for what matters."}</h1>
+              <p>
+                {visibleNotes.length
+                  ? "Select a note from the sidebar, or start a fresh one."
+                  : "Your notes stay on this device, ready whenever you are."}
+              </p>
+              <button
+                className="primary-button"
+                type="button"
+                onClick={() => void handleCreateNote()}
+              >
+                <span aria-hidden="true">＋</span> Create your first note
+              </button>
+            </section>
           )}
-        </div>
-      ) : null}
-      <button
-        className="resize-grip resize-east"
-        type="button"
-        aria-label="Resize panel width"
-        onPointerDown={startResizeDrag("East")}
-        onDoubleClick={resetWidth}
-      />
-      {windowState?.layout_mode === "floating" ? (
-        <>
-          <button
-            className="resize-grip resize-north"
-            type="button"
-            aria-label="Resize panel height"
-            onPointerDown={startResizeDrag("North")}
+        </main>
+        {searchOpen ? (
+          <SearchOverlay
+            currentProfileId={
+              selectedProfile === "all"
+                ? (activeNote?.profile_id ??
+                  profiles.find((profile) => profile.is_default)?.id ??
+                  "")
+                : selectedProfile
+            }
+            onClose={() => setSearchOpen(false)}
+            onOpen={handleSearchOpen}
           />
-          <button
-            className="resize-grip resize-south"
-            type="button"
-            aria-label="Resize panel height"
-            onPointerDown={startResizeDrag("South")}
-          />
-        </>
-      ) : null}
-    </div>
+        ) : null}
+        {shortcutHelpOpen ? <ShortcutHelp onClose={() => setShortcutHelpOpen(false)} /> : null}
+        {settingsOpen ? (
+          <div className="settings-overlay">
+            {windowState ? (
+              <WindowSettings
+                state={windowState}
+                monitors={monitors}
+                onClose={() => setSettingsOpen(false)}
+                onSave={saveWindowState}
+                suggestionSettings={suggestionSettings}
+                spellSettings={spellSettings}
+                onSaveSuggestionSettings={(settings) => void handleSaveSuggestionSettings(settings)}
+                onSaveSpellSettings={(settings) => void handleSaveSpellSettings(settings)}
+                onRebuildSuggestionIndex={() => void handleRebuildSuggestionIndex()}
+              />
+            ) : (
+              <div className="loading-state" role="status">
+                Loading panel settings…
+              </div>
+            )}
+          </div>
+        ) : null}
+        <button
+          className="resize-grip resize-east"
+          type="button"
+          aria-label="Resize panel width"
+          onPointerDown={startResizeDrag("East")}
+          onDoubleClick={resetWidth}
+        />
+        {windowState?.layout_mode === "floating" ? (
+          <>
+            <button
+              className="resize-grip resize-north"
+              type="button"
+              aria-label="Resize panel height"
+              onPointerDown={startResizeDrag("North")}
+            />
+            <button
+              className="resize-grip resize-south"
+              type="button"
+              aria-label="Resize panel height"
+              onPointerDown={startResizeDrag("South")}
+            />
+          </>
+        ) : null}
+      </div>
     </PerfProfiler>
   );
 }
