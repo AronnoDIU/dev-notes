@@ -1,0 +1,98 @@
+/*
+ * Daymark design tokens. The single source for spacing, type, radii, color and
+ * motion; see docs/design-system.md. Components use these variables only.
+ */
+:root {
+  /* Spacing: 4 px grid. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Type. Generic families only: each named-but-missing family costs a
+     fontconfig search in WebKitGTK's first layout (docs/perf-notes.md,
+     Stage 3). system-ui is the desktop's UI font. */
+  --font-ui: system-ui, sans-serif;
+  --font-mono: monospace;
+  --text-xs: 11px; /* metadata, hints, counts */
+  --text-sm: 12px; /* secondary labels */
+  --text-md: 13px; /* body: tasks, list rows, controls */
+  --text-lg: 15px; /* note title, screen titles */
+  --leading-tight: 1.3;
+  --leading-body: 1.45;
+  --weight-regular: 400;
+  --weight-strong: 600;
+
+  /* Geometry. */
+  --radius-sm: 4px; /* chips, keys, badges */
+  --radius-md: 6px; /* controls, rows */
+  --radius-lg: 10px; /* menus, overlays */
+  --hit: 32px; /* minimum target inside dense rows */
+  --hit-lg: 36px; /* toolbar targets */
+  --row: 36px; /* task and list row minimum height */
+  --hairline: 1px;
+  --daymark: 3px; /* the profile accent rule on the panel edge */
+
+  /* Motion: transform and opacity only. */
+  --duration-micro: 120ms;
+  --duration-standard: 180ms;
+  --duration-panel: 260ms;
+  --ease-enter: cubic-bezier(0.2, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-toggle: cubic-bezier(0.3, 1.35, 0.5, 1); /* slight overshoot */
+
+  /* Neutral ramp, light theme (contrast pairs are checked in tokens.test.ts). */
+  color-scheme: light dark;
+  --canvas: #f4f5f6;
+  --surface: #ffffff;
+  --raised: #e9ebee;
+  --line: #d9dde1;
+  --control: #7e868f; /* 3:1 boundary for checkboxes and inputs */
+  --faint: #60676f;
+  --muted: #5d646c;
+  --text: #30363c;
+  --ink: #1a1e22;
+
+  /* Semantic. Priority colors are text-safe on canvas, surface and raised. */
+  --priority-high: #c2362f;
+  --priority-medium: #8c5a00;
+  --priority-low: #4f6b86;
+  --danger: var(--priority-high);
+  --danger-subtle: #f8e4e2;
+  --success: #2f7d55;
+
+  --accent: #7968f5;
+  --on-accent: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --canvas: #16181b;
+    --surface: #1d2024;
+    --raised: #272b30;
+    --line: #30353b;
+    --control: #6b737c;
+    --faint: #8c939b;
+    --muted: #a0a7ae;
+    --text: #d3d7db;
+    --ink: #eceef0;
+    --priority-high: #f07a72;
+    --priority-medium: #e3a948;
+    --priority-low: #8faac6;
+    --danger-subtle: #3a2523;
+    --success: #6cc49a;
+  }
+}
+
+/* Accent derivations are declared where --accent is set (the shell carries the
+   profile's color), so they resolve against that profile. The accent is a
+   fill, never a text color: user-picked colors cannot guarantee text contrast. */
+:root,
+.app-shell {
+  --accent-hover: color-mix(in oklab, var(--accent) 86%, var(--ink));
+  --accent-subtle: color-mix(in oklab, var(--accent) 12%, var(--canvas));
+  --focus-ring: var(--accent);
+}
