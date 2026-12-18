@@ -332,7 +332,14 @@ function WorkspaceApp() {
             void finishHidePanel().catch((reason: unknown) => setError(String(reason)));
           }
         }),
-        panelWindow.listen("panel-slide-in", () => setSlidingOut(false)),
+        panelWindow.listen("panel-slide-in", () => {
+          // The first frame after the X11 window is re-mapped takes 25-50 ms in
+          // WebKitGTK. Starting the slide two frames later keeps that frame out
+          // of the motion (measured in docs/perf-notes.md, Stage 3).
+          window.requestAnimationFrame(() =>
+            window.requestAnimationFrame(() => setSlidingOut(false)),
+          );
+        }),
         panelWindow.listen("open-settings", () => {
           setSettingsOpen(true);
           setShowNotesList(false);
