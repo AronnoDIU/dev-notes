@@ -49,6 +49,13 @@ pub fn apply_size(
     Ok(position)
 }
 
+/// Applies the saved window level.
+///
+/// A desktop widget rests below other windows, but only while it is not in
+/// use: when the panel has focus it stays where it is, and
+/// [`sink_desktop_widget`] lowers it once focus moves elsewhere. Lowering a
+/// focused panel would make it vanish under the cursor, with the settings that
+/// could undo it inside the hidden window.
 pub fn apply_window_level(window: &WebviewWindow, state: &WindowState) -> tauri::Result<()> {
     match state.window_level {
         WindowLevel::AlwaysOnTop => {
@@ -57,8 +64,25 @@ pub fn apply_window_level(window: &WebviewWindow, state: &WindowState) -> tauri:
         }
         WindowLevel::DesktopWidget => {
             window.set_always_on_top(false)?;
-            window.set_always_on_bottom(true)?;
+            window.set_always_on_bottom(!window.is_focused().unwrap_or(false))?;
         }
+    }
+    Ok(())
+}
+
+/// Brings a desktop-widget panel above other windows for a deliberate show
+/// (tray, launcher, handle, toggle). It sinks again when it loses focus.
+pub fn raise_desktop_widget(window: &WebviewWindow, state: &WindowState) -> tauri::Result<()> {
+    if state.window_level == WindowLevel::DesktopWidget {
+        window.set_always_on_bottom(false)?;
+    }
+    Ok(())
+}
+
+/// Returns a desktop-widget panel to its resting place below other windows.
+pub fn sink_desktop_widget(window: &WebviewWindow, state: &WindowState) -> tauri::Result<()> {
+    if state.window_level == WindowLevel::DesktopWidget {
+        window.set_always_on_bottom(true)?;
     }
     Ok(())
 }

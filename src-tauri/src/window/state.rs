@@ -222,6 +222,11 @@ pub fn initialize(app: &AppHandle, database: &Database) -> Result<(), String> {
         .ok_or_else(|| "The panel window is missing".to_string())?;
     panel::apply_geometry(&panel_window, &state, &area).map_err(|error| error.to_string())?;
     panel::apply_window_level(&panel_window, &state).map_err(|error| error.to_string())?;
+    if !std::env::args().any(|argument| argument == "--autostart") {
+        // Opened from the launcher: show a desktop widget in front until the
+        // user moves on, instead of mapping it straight under their windows.
+        panel::raise_desktop_widget(&panel_window, &state).map_err(|error| error.to_string())?;
+    }
     let mut handle_state = state.clone();
     if force_visible {
         handle_state.hidden = false;
@@ -380,6 +385,10 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         return;
     }
     let app = window.app_handle();
+    if let WindowEvent::Focused(false) = event {
+        sink_desktop_widget_once_focus_leaves(app.clone());
+        return;
+    }
     let state = app.state::<Mutex<WindowState>>();
     let Ok(mut next) = state.lock() else {
         return;
@@ -430,6 +439,53 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     }
     drop(next);
     schedule_window_state_persist(app);
+}
+
+/// How long to wait after a focus loss before deciding the user has moved on.
+const FOCUS_SETTLE: Duration = Duration::from_millis(150);
+
+/// Lowers a desktop-widget panel once focus has really left the app.
+///
+/// GTK also reports a focus loss when WebKit opens a dropdown menu (the menu
+/// grabs the keyboard). Lowering then would hide the panel while the user is
+/// choosing an option, so this waits while one of our own menus is open and
+/// only lowers the panel if it is still unfocused once the menu has closed.
+fn sink_desktop_widget_once_focus_leaves(app: AppHandle) {
+    #[cfg(target_os = "linux")]
+    gtk::glib::timeout_add_local_once(FOCUS_SETTLE, move || {
+        let Some(panel_window) = app.get_webview_window("main") else {
+            return;
+        };
+        if panel_window.is_focused().unwrap_or(false) {
+            return;
+        }
+        if app_menu_is_open() {
+            sink_desktop_widget_once_focus_leaves(app);
+            return;
+        }
+        if let Ok(state) = managed_state(&app)
+            && let Err(error) = panel::sink_desktop_widget(&panel_window, &state)
+        {
+            eprintln!("dev-notes: failed to lower the desktop widget: {error}");
+        }
+    });
+    #[cfg(not(target_os = "linux"))]
+    if let (Ok(state), Some(panel_window)) = (managed_state(&app), app.get_webview_window("main"))
+        && let Err(error) = panel::sink_desktop_widget(&panel_window, &state)
+    {
+        eprintln!("dev-notes: failed to lower the desktop widget: {error}");
+    }
+}
+
+/// Whether one of the app's own popup windows (a dropdown menu) is showing.
+#[cfg(target_os = "linux")]
+fn app_menu_is_open() -> bool {
+    use gtk::prelude::*;
+    gtk::Window::list_toplevels().iter().any(|widget| {
+        widget.downcast_ref::<gtk::Window>().is_some_and(|window| {
+            window.window_type() == gtk::WindowType::Popup && window.is_visible()
+        })
+    })
 }
 
 fn schedule_window_state_persist(app: &AppHandle) {
@@ -526,6 +582,7 @@ pub fn show_panel(app: &AppHandle) -> Result<(), String> {
         .ok_or_else(|| "The panel window is missing".to_string())?;
     panel::apply_geometry(&panel_window, &next, &area).map_err(|error| error.to_string())?;
     handle::show_for_panel_hidden(app, false).map_err(|error| error.to_string())?;
+    panel::raise_desktop_widget(&panel_window, &next).map_err(|error| error.to_string())?;
     panel_window.show().map_err(|error| error.to_string())?;
     panel_window
         .set_focus()

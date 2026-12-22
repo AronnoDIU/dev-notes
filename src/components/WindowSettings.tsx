@@ -66,7 +66,12 @@ export function WindowSettings({
             </select>
           </label>
           <label className="settings-row">
-            <span className="settings-row-text">Window level</span>
+            <span className="settings-row-text">
+              Window level
+              {state.window_level === "desktop_widget" && (
+                <small>Rests behind your windows. Show it from the tray or launcher.</small>
+              )}
+            </span>
             <select
               value={state.window_level}
               onChange={(event) => onSave(setWindowLevel(event.currentTarget.value as WindowLevel))}

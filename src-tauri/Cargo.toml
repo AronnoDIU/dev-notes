@@ -38,6 +38,11 @@ uuid = { version = "1", features = ["v7", "serde"] }
 # Pure-Rust Hunspell-compatible checking keeps bundled spelling fully offline.
 spellbook = "0.4.2"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Already in the tree through Tauri (same version): used to tell a real focus
+# loss from WebKit's dropdown menu grabbing the keyboard.
+gtk = "0.19"
+
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

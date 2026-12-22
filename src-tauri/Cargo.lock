@@ -706,6 +706,7 @@ dependencies = [
 name = "dev-notes"
 version = "0.1.0"
 dependencies = [
+ "gtk",
  "rusqlite",
  "serde",
  "serde_json",
