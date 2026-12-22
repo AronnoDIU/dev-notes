@@ -1075,6 +1075,18 @@
   flex: none;
   width: 60%;
 }
+/* Narrow panel: a control that cannot share the row with its label moves
+   onto its own full-width line, so nothing is clipped or scrolls sideways. */
+@media (max-width: 320px) {
+  .settings-row:has(> select, > .segmented) {
+    flex-wrap: wrap;
+  }
+  .settings-row > select,
+  .settings-row > .segmented {
+    width: 100%;
+    max-width: none;
+  }
+}
 .settings-action {
   width: 100%;
   margin-top: var(--space-2);
