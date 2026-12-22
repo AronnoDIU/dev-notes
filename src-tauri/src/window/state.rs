@@ -372,11 +372,11 @@ fn apply_state(
     let handle_window = app
         .get_webview_window("handle")
         .ok_or_else(|| "The handle window is missing".to_string())?;
+    set_managed_state(app, next.clone())?;
     panel::apply_geometry(&window, &next, area).map_err(|error| error.to_string())?;
     panel::apply_window_level(&window, &next).map_err(|error| error.to_string())?;
     handle::apply_geometry(&handle_window, &next, area).map_err(|error| error.to_string())?;
     persist_state(database, &next)?;
-    set_managed_state(app, next.clone())?;
     Ok(())
 }
 
@@ -580,7 +580,9 @@ pub fn show_panel(app: &AppHandle) -> Result<(), String> {
     let panel_window = app
         .get_webview_window("main")
         .ok_or_else(|| "The panel window is missing".to_string())?;
+    set_managed_state(app, next.clone())?;
     panel::apply_geometry(&panel_window, &next, &area).map_err(|error| error.to_string())?;
+    panel::raise_desktop_widget(&panel_window, &next).map_err(|error| error.to_string())?;
     handle::show_for_panel_hidden(app, false).map_err(|error| error.to_string())?;
     panel::raise_desktop_widget(&panel_window, &next).map_err(|error| error.to_string())?;
     panel_window.show().map_err(|error| error.to_string())?;
@@ -588,7 +590,6 @@ pub fn show_panel(app: &AppHandle) -> Result<(), String> {
         .set_focus()
         .map_err(|error| error.to_string())?;
     persist_state(&database, &next)?;
-    set_managed_state(app, next)?;
     app.emit_to("main", "panel-slide-in", ())
         .map_err(|error| error.to_string())?;
     let _ = areas;
@@ -621,10 +622,10 @@ pub fn set_layout_mode(
     let handle_window = app
         .get_webview_window("handle")
         .ok_or_else(|| "The handle window is missing".to_string())?;
+    set_managed_state(&app, next.clone())?;
     panel::apply_geometry(&window, &next, &area).map_err(|error| error.to_string())?;
     handle::apply_geometry(&handle_window, &next, &area).map_err(|error| error.to_string())?;
     persist_state(&database, &next)?;
-    set_managed_state(&app, next.clone())?;
     let _ = areas;
     Ok(next)
 }
@@ -639,9 +640,9 @@ pub fn set_window_level(
     let window = app
         .get_webview_window("main")
         .ok_or_else(|| "The panel window is missing".to_string())?;
+    set_managed_state(&app, next.clone())?;
     panel::apply_window_level(&window, &next).map_err(|error| error.to_string())?;
     persist_state(&database, &next)?;
-    set_managed_state(&app, next.clone())?;
     Ok(next)
 }
 
@@ -657,9 +658,9 @@ pub fn set_width_preset(
     let window = app
         .get_webview_window("main")
         .ok_or_else(|| "The panel window is missing".to_string())?;
+    set_managed_state(&app, next.clone())?;
     panel::apply_size(&window, &next, &area).map_err(|error| error.to_string())?;
     persist_state(&database, &next)?;
-    set_managed_state(&app, next.clone())?;
     let _ = areas;
     Ok(next)
 }
@@ -679,10 +680,10 @@ pub fn set_monitor(
     let handle_window = app
         .get_webview_window("handle")
         .ok_or_else(|| "The handle window is missing".to_string())?;
+    set_managed_state(&app, next.clone())?;
     panel::apply_geometry(&window, &next, &area).map_err(|error| error.to_string())?;
     handle::apply_geometry(&handle_window, &next, &area).map_err(|error| error.to_string())?;
     persist_state(&database, &next)?;
-    set_managed_state(&app, next.clone())?;
     let _ = areas;
     Ok(next)
 }
@@ -723,9 +724,9 @@ pub fn set_panel_y(
     let window = app
         .get_webview_window("main")
         .ok_or_else(|| "The panel window is missing".to_string())?;
+    set_managed_state(&app, next.clone())?;
     panel::apply_position(&window, &next, &area).map_err(|error| error.to_string())?;
     persist_state(&database, &next)?;
-    set_managed_state(&app, next.clone())?;
     let _ = areas;
     Ok(next)
 }

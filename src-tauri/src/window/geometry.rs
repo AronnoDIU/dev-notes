@@ -147,16 +147,11 @@ pub fn dock_position(
 pub fn clamp_state_to_monitor(state: &mut WindowState, area: &MonitorArea) {
     state.monitor = Some(area.id.clone());
     state.width = clamp_width(state.width, area.width);
-    match state.layout_mode {
-        LayoutMode::FullHeight => {
-            state.height = area.height.max(1);
-            state.y = area.y;
-        }
-        LayoutMode::Floating => {
-            state.height = clamp_height(state.height, area.height);
-            state.y = clamp_y(state.y, area.y, area.height, state.height);
-        }
-    }
+    // height and y always hold the floating geometry, also in full-height
+    // mode (dock_position derives that layout from the monitor), so switching
+    // back to floating restores the size and position the user chose.
+    state.height = clamp_height(state.height, area.height);
+    state.y = clamp_y(state.y, area.y, area.height, state.height);
     state.handle_y = Some(state.handle_y.map_or_else(
         || centered_handle_y(area.y, area.height),
         |handle_y| clamp_handle_y(handle_y, area.y, area.height),
@@ -242,5 +237,26 @@ mod tests {
         assert_eq!(state.y, 32);
         assert_eq!(state.handle_y, Some(434));
         assert_eq!(DEFAULT_WIDTH, 340);
+    }
+
+    #[test]
+    fn full_height_keeps_the_floating_size_for_switching_back() {
+        let area = monitor("primary", 0, 32, 2560, 1408, true);
+        let mut state = WindowState {
+            width: 460,
+            height: 1000,
+            y: 120,
+            layout_mode: LayoutMode::FullHeight,
+            ..WindowState::default()
+        };
+        clamp_state_to_monitor(&mut state, &area);
+        assert_eq!((state.height, state.y), (1000, 120));
+        let full = dock_position(&area, state.layout_mode, state.width, state.height, state.y);
+        assert_eq!((full.y, full.height), (32, 1408));
+
+        state.layout_mode = LayoutMode::Floating;
+        clamp_state_to_monitor(&mut state, &area);
+        let floating = dock_position(&area, state.layout_mode, state.width, state.height, state.y);
+        assert_eq!((floating.y, floating.height), (120, 1000));
     }
 }
