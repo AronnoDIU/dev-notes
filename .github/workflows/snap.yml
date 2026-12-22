@@ -1,15 +1,33 @@
 name: Snap
 
 # Every push to main (and every v* tag) builds the snap and publishes it to the
-# Snap Store's stable channel. A manual run can pick another channel or build
-# without publishing. Publishing needs the SNAPCRAFT_LOGIN_FILE secret (from
-# `snapcraft export-login`).
+# Snap Store's stable channel, except a push that only touches the files listed
+# under paths-ignore (docs, tests, repo and editor config), which cannot change
+# the snap. Path filters do not apply to tags, so a v* tag always publishes.
+# A manual run can pick another channel or build without publishing.
+# Publishing needs the SNAPCRAFT_LOGIN_FILE secret (from `snapcraft export-login`).
 on:
   push:
     branches:
       - main
     tags:
       - "v*"
+    # Deny-list on purpose: a file not listed here publishes, so a new build
+    # input can never be skipped by mistake.
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "LICENSE"
+      - ".gitignore"
+      - ".prettierrc.json"
+      - ".eslintrc.cjs"
+      - ".rustfmt.toml"
+      - ".vscode/**"
+      - "scripts/**"
+      - ".github/workflows/ci.yml"
+      - "vitest.config.ts"
+      - "src/**/*.test.ts"
+      - "src/**/*.test.tsx"
   workflow_dispatch:
     inputs:
       publish:
