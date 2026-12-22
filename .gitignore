@@ -1,5 +1,19 @@
+# Dependencies
+node_modules/
+
+# Build output (Rust/Tauri output is ignored in src-tauri/.gitignore)
+dist/
+dist-ssr/
+*.tsbuildinfo
+
+# Snapcraft build output
+*.snap
+/parts/
+/stage/
+/prime/
+
 # Logs
-logs
+logs/
 *.log
 npm-debug.log*
 yarn-debug.log*
@@ -7,28 +21,36 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-node_modules
-dist
-dist-ssr
-*.local
+# Tool caches and reports
+coverage/
+.eslintcache
 
-# Editor directories and files
+# Local perf artifacts (harness data dirs, window captures)
+/target/
+.perf-window.*
+
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+*.local
+# Snap Store credentials from `snapcraft export-login`
+*.login
+
+# Editors and IDEs
 .vscode/*
 !.vscode/extensions.json
-.idea
-.DS_Store
+.idea/
 *.suo
 *.ntvs*
 *.njsproj
 *.sln
 *.sw?
 
-# Local perf artifacts (harness data dirs, window captures)
-/target/
-.perf-window.*
+# Claude Code local files
+.claude/settings.local.json
+.claude/worktrees/
 
-# Snapcraft build output
-*.snap
-/parts/
-/stage/
-/prime/
+# OS files
+.DS_Store
+Thumbs.db
