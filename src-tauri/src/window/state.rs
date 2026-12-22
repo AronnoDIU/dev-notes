@@ -172,6 +172,10 @@ fn geometry_for_state(
 }
 
 static FIRST_SHOW_DONE: AtomicBool = AtomicBool::new(false);
+/// Whether a desktop-widget panel is currently lowered behind other windows.
+/// Raising only when it is avoids redundant window-manager requests, which
+/// themselves cause focus changes under Mutter.
+static DESKTOP_WIDGET_SUNK: AtomicBool = AtomicBool::new(false);
 /// If the frontend never reports ready, show the panel anyway after this long.
 const FIRST_SHOW_FALLBACK: Duration = Duration::from_millis(1500);
 
@@ -228,6 +232,14 @@ pub fn initialize(app: &AppHandle, database: &Database) -> Result<(), String> {
         panel::raise_desktop_widget(&panel_window, &state).map_err(|error| error.to_string())?;
     }
     let mut handle_state = state.clone();
+    if state.window_level == WindowLevel::DesktopWidget
+        && std::env::args().any(|argument| argument == "--autostart")
+    {
+        // Started at login, a desktop widget rests behind other windows: show
+        // the handle so it can be brought forward.
+        handle_state.hidden = true;
+        DESKTOP_WIDGET_SUNK.store(true, Ordering::SeqCst);
+    }
     if force_visible {
         handle_state.hidden = false;
     }
@@ -385,9 +397,16 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         return;
     }
     let app = window.app_handle();
-    if let WindowEvent::Focused(false) = event {
-        sink_desktop_widget_once_focus_leaves(app.clone());
-        return;
+    match event {
+        WindowEvent::Focused(false) => {
+            sink_desktop_widget_once_focus_leaves(app.clone());
+            return;
+        }
+        WindowEvent::Focused(true) => {
+            raise_desktop_widget_in_use(app);
+            return;
+        }
+        _ => {}
     }
     let state = app.state::<Mutex<WindowState>>();
     let Ok(mut next) = state.lock() else {
@@ -463,16 +482,52 @@ fn sink_desktop_widget_once_focus_leaves(app: AppHandle) {
             sink_desktop_widget_once_focus_leaves(app);
             return;
         }
-        if let Ok(state) = managed_state(&app)
-            && let Err(error) = panel::sink_desktop_widget(&panel_window, &state)
-        {
-            eprintln!("dev-notes: failed to lower the desktop widget: {error}");
-        }
+        sink_desktop_widget(&app, &panel_window);
     });
     #[cfg(not(target_os = "linux"))]
-    if let (Ok(state), Some(panel_window)) = (managed_state(&app), app.get_webview_window("main"))
-        && let Err(error) = panel::sink_desktop_widget(&panel_window, &state)
-    {
+    if let Some(panel_window) = app.get_webview_window("main") {
+        sink_desktop_widget(&app, &panel_window);
+    }
+}
+
+/// A desktop-widget panel that was clicked while resting behind other windows
+/// (visible on an uncovered desktop) comes forward, and the handle goes away.
+fn raise_desktop_widget_in_use(app: &AppHandle) {
+    let Ok(state) = managed_state(app) else {
+        return;
+    };
+    if state.window_level != WindowLevel::DesktopWidget || state.hidden {
+        return;
+    }
+    if !DESKTOP_WIDGET_SUNK.swap(false, Ordering::SeqCst) {
+        return;
+    }
+    let Some(panel_window) = app.get_webview_window("main") else {
+        return;
+    };
+    let result = panel::raise_desktop_widget(&panel_window, &state)
+        .and_then(|()| handle::show_for_panel_hidden(app, false));
+    if let Err(error) = result {
+        eprintln!("dev-notes: failed to raise the desktop widget: {error}");
+    }
+}
+
+/// Lowers a desktop-widget panel and shows the edge handle, so a panel that is
+/// now covered by other windows can be found and brought back with one click,
+/// as after Hide.
+fn sink_desktop_widget(app: &AppHandle, panel_window: &tauri::WebviewWindow) {
+    let Ok(state) = managed_state(app) else {
+        return;
+    };
+    if state.window_level != WindowLevel::DesktopWidget || state.hidden {
+        return;
+    }
+    if DESKTOP_WIDGET_SUNK.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let result = panel::sink_desktop_widget(panel_window, &state)
+        .and_then(|()| handle::show_for_panel_hidden(app, true));
+    if let Err(error) = result {
         eprintln!("dev-notes: failed to lower the desktop widget: {error}");
     }
 }
@@ -582,6 +637,7 @@ pub fn show_panel(app: &AppHandle) -> Result<(), String> {
         .ok_or_else(|| "The panel window is missing".to_string())?;
     set_managed_state(app, next.clone())?;
     panel::apply_geometry(&panel_window, &next, &area).map_err(|error| error.to_string())?;
+    DESKTOP_WIDGET_SUNK.store(false, Ordering::SeqCst);
     panel::raise_desktop_widget(&panel_window, &next).map_err(|error| error.to_string())?;
     handle::show_for_panel_hidden(app, false).map_err(|error| error.to_string())?;
     panel::raise_desktop_widget(&panel_window, &next).map_err(|error| error.to_string())?;

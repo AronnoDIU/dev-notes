@@ -69,7 +69,7 @@ export function WindowSettings({
             <span className="settings-row-text">
               Window level
               {state.window_level === "desktop_widget" && (
-                <small>Rests behind your windows. Show it from the tray or launcher.</small>
+                <small>Rests behind your windows. Click the edge handle to bring it back.</small>
               )}
             </span>
             <select
