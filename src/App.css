@@ -235,7 +235,7 @@
 }
 /* The move control overlays the row's right end (where the date sits), so the
    row spans the full width; the date fades out under it on hover or focus.
-   Native select kept for accessibility; it sits invisibly over its icon. */
+   Its dropdown trigger is the icon itself. */
 .note-list-item:hover .note-date,
 .note-list-item:focus-within .note-date {
   opacity: 0;
@@ -260,17 +260,16 @@
   background: var(--raised);
   color: var(--ink);
 }
-.note-move:focus-within {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-.note-move-select {
-  position: absolute;
-  inset: 0;
+.select-icon-trigger {
   width: 100%;
   height: 100%;
-  opacity: 0;
-  cursor: pointer;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
 }
 .empty-list {
   margin: var(--space-2) var(--space-2) 0;
@@ -783,7 +782,8 @@
 /* ------------------------------------------------------------------- menus */
 
 .size-menu,
-.spell-context-menu {
+.spell-context-menu,
+.select-menu {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -808,7 +808,8 @@
   transform-origin: top left;
 }
 .size-menu button,
-.spell-context-menu button {
+.spell-context-menu button,
+.select-option {
   min-height: var(--hit);
   display: flex;
   align-items: center;
@@ -824,7 +825,9 @@
 .size-menu button:hover,
 .size-menu button:focus-visible,
 .spell-context-menu button:hover,
-.spell-context-menu button:focus-visible {
+.spell-context-menu button:focus-visible,
+.select-option:hover,
+.select-option:focus {
   background: var(--raised);
 }
 .size-menu button span {
@@ -973,7 +976,7 @@
   font-size: var(--text-xs);
   line-height: var(--leading-tight);
 }
-.settings-row select {
+.settings-row .select-trigger {
   flex: none;
   max-width: 55%;
 }
@@ -984,9 +987,12 @@
   font-size: var(--text-xs);
 }
 
-/* Select primitive: native element, drawn chevron. */
-.settings-row select,
-.all-view-filters select {
+/* Select primitive (design/Select.tsx): a button with a drawn chevron that
+   opens an in-page listbox. */
+.select-trigger {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
   min-height: var(--hit);
   padding: 0 var(--space-6) 0 var(--space-2);
   border: var(--hairline) solid var(--line);
@@ -1003,11 +1009,41 @@
   background-repeat: no-repeat;
   color: var(--ink);
   font-size: var(--text-md);
-  text-overflow: ellipsis;
+  text-align: left;
 }
-.settings-row select:hover,
-.all-view-filters select:hover {
+.select-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.select-trigger:hover,
+.select-trigger[aria-expanded="true"] {
   border-color: var(--control);
+}
+.select-menu {
+  position: fixed;
+  z-index: 70;
+  max-height: min(320px, calc(100vh - 8px));
+  overflow-y: auto;
+}
+.select-menu.origin-top {
+  transform-origin: top right;
+}
+.select-menu.origin-bottom {
+  transform-origin: bottom right;
+}
+.select-option {
+  flex: none;
+  gap: var(--space-3);
+  white-space: nowrap;
+}
+.select-option[aria-selected="true"] {
+  font-weight: var(--weight-strong);
+}
+.select-check {
+  flex: none;
+  color: var(--accent);
 }
 
 /* Switch primitive: a checkbox whose knob moves with transform. */
@@ -1078,10 +1114,10 @@
 /* Narrow panel: a control that cannot share the row with its label moves
    onto its own full-width line, so nothing is clipped or scrolls sideways. */
 @media (max-width: 320px) {
-  .settings-row:has(> select, > .segmented) {
+  .settings-row:has(> .select-trigger, > .segmented) {
     flex-wrap: wrap;
   }
-  .settings-row > select,
+  .settings-row > .select-trigger,
   .settings-row > .segmented {
     width: 100%;
     max-width: none;
@@ -1252,7 +1288,7 @@
   gap: var(--space-2);
   margin-top: var(--space-3);
 }
-.all-view-filters > label {
+.all-view-filters > .all-view-filter {
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -1260,7 +1296,7 @@
   color: var(--muted);
   font-size: var(--text-xs);
 }
-.all-view-filters select {
+.all-view-filters .select-trigger {
   width: 100%;
   font-size: var(--text-sm);
 }

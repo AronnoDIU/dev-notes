@@ -1,3 +1,4 @@
+import { Select } from "../design/Select";
 import type { AllViewFilters, Profile } from "../store/types";
 
 interface AllViewFiltersPanelProps {
@@ -10,44 +11,46 @@ export function AllViewFiltersPanel({ filters, profiles, onChange }: AllViewFilt
   const patch = (change: Partial<AllViewFilters>) => onChange({ ...filters, ...change });
   return (
     <section className="all-view-filters" aria-label="All view filters">
-      <label>
-        Priority
-        <select
+      <div className="all-view-filter">
+        <span id="filter-priority">Priority</span>
+        <Select<AllViewFilters["priority"]>
+          labelledBy="filter-priority"
           value={filters.priority}
-          onChange={(event) =>
-            patch({ priority: event.currentTarget.value as AllViewFilters["priority"] })
-          }
-        >
-          <option value="any">Any priority</option>
-          <option value="high">High</option>
-          <option value="medium">Medium</option>
-          <option value="low">Low</option>
-          <option value="none">None</option>
-        </select>
-      </label>
-      <label>
-        Status
-        <select
+          options={[
+            { value: "any", label: "Any priority" },
+            { value: "high", label: "High" },
+            { value: "medium", label: "Medium" },
+            { value: "low", label: "Low" },
+            { value: "none", label: "None" },
+          ]}
+          onChange={(priority) => patch({ priority })}
+        />
+      </div>
+      <div className="all-view-filter">
+        <span id="filter-status">Status</span>
+        <Select<AllViewFilters["status"]>
+          labelledBy="filter-status"
           value={filters.status}
-          onChange={(event) =>
-            patch({ status: event.currentTarget.value as AllViewFilters["status"] })
-          }
-        >
-          <option value="pending">Pending</option>
-          <option value="done">Done</option>
-          <option value="all">All</option>
-        </select>
-      </label>
-      <label>
-        Sort
-        <select
+          options={[
+            { value: "pending", label: "Pending" },
+            { value: "done", label: "Done" },
+            { value: "all", label: "All" },
+          ]}
+          onChange={(status) => patch({ status })}
+        />
+      </div>
+      <div className="all-view-filter">
+        <span id="filter-sort">Sort</span>
+        <Select<AllViewFilters["sort"]>
+          labelledBy="filter-sort"
           value={filters.sort}
-          onChange={(event) => patch({ sort: event.currentTarget.value as AllViewFilters["sort"] })}
-        >
-          <option value="priority">Priority</option>
-          <option value="updated">Updated</option>
-        </select>
-      </label>
+          options={[
+            { value: "priority", label: "Priority" },
+            { value: "updated", label: "Updated" },
+          ]}
+          onChange={(sort) => patch({ sort })}
+        />
+      </div>
       <details className="all-view-profile-filter">
         <summary>Profiles ({filters.profile_ids.length || "all"})</summary>
         <div className="all-view-profile-options">

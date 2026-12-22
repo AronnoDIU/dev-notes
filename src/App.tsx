@@ -837,7 +837,7 @@ function WorkspaceApp() {
 
   const handleProfileCreate = useCallback(() => void handleCreateProfile(), [handleCreateProfile]);
   const handleNoteMove = useCallback(
-    (noteId: string, profileId: string) => void handleMoveNote(noteId, profileId),
+    (noteId: string, profileId: string) => handleMoveNote(noteId, profileId),
     [handleMoveNote],
   );
 
@@ -967,9 +967,8 @@ function WorkspaceApp() {
     }
   };
 
-  const saveWindowState = (operation: Promise<WindowState>) => {
-    void operation.then(setWindowState).catch((reason: unknown) => setError(String(reason)));
-  };
+  const saveWindowState = (operation: Promise<WindowState>) =>
+    operation.then(setWindowState).catch((reason: unknown) => setError(String(reason)));
 
   const handlePanelPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
     if (windowState?.layout_mode !== "floating") return;
@@ -1039,7 +1038,7 @@ function WorkspaceApp() {
 
   const resetWidth = () => {
     setSizeMenuOpen(false);
-    saveWindowState(setWidthPreset("M"));
+    void saveWindowState(setWidthPreset("M"));
   };
 
   const handleTransitionEnd = (event: ReactTransitionEvent<HTMLDivElement>) => {
@@ -1191,7 +1190,7 @@ function WorkspaceApp() {
                         role="menuitem"
                         onClick={() => {
                           setSizeMenuOpen(false);
-                          saveWindowState(setWidthPreset(preset));
+                          void saveWindowState(setWidthPreset(preset));
                         }}
                       >
                         {{ S: "Narrow", M: "Medium", L: "Wide" }[preset]}{" "}
@@ -1348,10 +1347,8 @@ function WorkspaceApp() {
                   onSave={saveWindowState}
                   suggestionSettings={suggestionSettings}
                   spellSettings={spellSettings}
-                  onSaveSuggestionSettings={(settings) =>
-                    void handleSaveSuggestionSettings(settings)
-                  }
-                  onSaveSpellSettings={(settings) => void handleSaveSpellSettings(settings)}
+                  onSaveSuggestionSettings={handleSaveSuggestionSettings}
+                  onSaveSpellSettings={handleSaveSpellSettings}
                   onRebuildSuggestionIndex={() => void handleRebuildSuggestionIndex()}
                 />
               ) : (

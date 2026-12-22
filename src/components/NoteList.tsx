@@ -2,6 +2,7 @@ import { memo, type CSSProperties } from "react";
 import type { Note, Profile } from "../store/types";
 import { PerfProfiler } from "../editor/PerfProfiler";
 import { Icon } from "../design/Icon";
+import { Select } from "../design/Select";
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
 const dayFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
@@ -23,7 +24,7 @@ interface NoteListProps {
   activeNoteId: string | null;
   onSelect: (noteId: string) => void;
   onCreate: () => void;
-  onMove: (noteId: string, profileId: string) => void;
+  onMove: (noteId: string, profileId: string) => Promise<unknown>;
 }
 
 interface NoteListItemProps {
@@ -32,7 +33,7 @@ interface NoteListItemProps {
   active: boolean;
   profiles: Profile[];
   onSelect: (noteId: string) => void;
-  onMove: (noteId: string, profileId: string) => void;
+  onMove: (noteId: string, profileId: string) => Promise<unknown>;
 }
 
 const NoteListItem = memo(function NoteListItem({
@@ -61,19 +62,13 @@ const NoteListItem = memo(function NoteListItem({
         </span>
       </button>
       <span className="note-move" title="Move to profile">
-        <Icon name="move" />
-        <select
-          className="note-move-select"
+        <Select
           value={note.profile_id}
-          aria-label={`Move ${note.title || "untitled note"} to profile`}
-          onChange={(event) => onMove(note.id, event.currentTarget.value)}
-        >
-          {profiles.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name}
-            </option>
-          ))}
-        </select>
+          ariaLabel={`Move ${note.title || "untitled note"} to profile`}
+          options={profiles.map((item) => ({ value: item.id, label: item.name }))}
+          onChange={(profileId) => onMove(note.id, profileId)}
+          trigger={<Icon name="move" />}
+        />
       </span>
     </li>
   );

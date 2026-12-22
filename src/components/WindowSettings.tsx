@@ -11,16 +11,17 @@ import {
 } from "../store/window";
 import type { SpellSettings, SuggestionSettings } from "../store/types";
 import { Icon } from "../design/Icon";
+import { Select } from "../design/Select";
 
 interface WindowSettingsProps {
   state: WindowState;
   monitors: MonitorInfo[];
   onClose: () => void;
-  onSave: (operation: Promise<WindowState>) => void;
+  onSave: (operation: Promise<WindowState>) => Promise<unknown>;
   suggestionSettings: SuggestionSettings;
   spellSettings: SpellSettings;
-  onSaveSuggestionSettings: (settings: SuggestionSettings) => void;
-  onSaveSpellSettings: (settings: SpellSettings) => void;
+  onSaveSuggestionSettings: (settings: SuggestionSettings) => Promise<unknown>;
+  onSaveSpellSettings: (settings: SpellSettings) => Promise<unknown>;
   onRebuildSuggestionIndex: () => void;
 }
 
@@ -55,45 +56,51 @@ export function WindowSettings({
       <section className="settings-group" aria-labelledby="settings-panel">
         <h2 id="settings-panel">Panel</h2>
         <div className="settings-list">
-          <label className="settings-row">
-            <span className="settings-row-text">Layout</span>
-            <select
+          <div className="settings-row">
+            <span className="settings-row-text" id="settings-layout">
+              Layout
+            </span>
+            <Select<LayoutMode>
+              labelledBy="settings-layout"
               value={state.layout_mode}
-              onChange={(event) => onSave(setLayoutMode(event.currentTarget.value as LayoutMode))}
-            >
-              <option value="full_height">Full height</option>
-              <option value="floating">Floating</option>
-            </select>
-          </label>
-          <label className="settings-row">
-            <span className="settings-row-text">
+              options={[
+                { value: "full_height", label: "Full height" },
+                { value: "floating", label: "Floating" },
+              ]}
+              onChange={(layoutMode) => onSave(setLayoutMode(layoutMode))}
+            />
+          </div>
+          <div className="settings-row">
+            <span className="settings-row-text" id="settings-level">
               Window level
               {state.window_level === "desktop_widget" && (
                 <small>Rests behind your windows. Click the edge handle to bring it back.</small>
               )}
             </span>
-            <select
+            <Select<WindowLevel>
+              labelledBy="settings-level"
               value={state.window_level}
-              onChange={(event) => onSave(setWindowLevel(event.currentTarget.value as WindowLevel))}
-            >
-              <option value="always_on_top">Always on top</option>
-              <option value="desktop_widget">Desktop widget</option>
-            </select>
-          </label>
-          <label className="settings-row">
-            <span className="settings-row-text">Dock to monitor</span>
-            <select
+              options={[
+                { value: "always_on_top", label: "Always on top" },
+                { value: "desktop_widget", label: "Desktop widget" },
+              ]}
+              onChange={(windowLevel) => onSave(setWindowLevel(windowLevel))}
+            />
+          </div>
+          <div className="settings-row">
+            <span className="settings-row-text" id="settings-monitor">
+              Dock to monitor
+            </span>
+            <Select
+              labelledBy="settings-monitor"
               value={state.monitor ?? ""}
-              onChange={(event) => onSave(setMonitor(event.currentTarget.value))}
-            >
-              {monitors.map((monitor) => (
-                <option key={monitor.id} value={monitor.id}>
-                  {monitor.label}
-                  {monitor.primary ? " (primary)" : ""}
-                </option>
-              ))}
-            </select>
-          </label>
+              options={monitors.map((monitor) => ({
+                value: monitor.id,
+                label: monitor.primary ? `${monitor.label} (primary)` : monitor.label,
+              }))}
+              onChange={(monitorId) => onSave(setMonitor(monitorId))}
+            />
+          </div>
           <div className="settings-row">
             <span className="settings-row-text" id="settings-width">
               Width
@@ -148,24 +155,25 @@ export function WindowSettings({
               }
             />
           </label>
-          <label className="settings-row">
-            <span className="settings-row-text">Suggest after</span>
-            <select
-              value={suggestionSettings.minimum_prefix_length}
-              onChange={(event) =>
+          <div className="settings-row">
+            <span className="settings-row-text" id="settings-suggest-after">
+              Suggest after
+            </span>
+            <Select
+              labelledBy="settings-suggest-after"
+              value={String(suggestionSettings.minimum_prefix_length)}
+              options={[2, 3, 4].map((length) => ({
+                value: String(length),
+                label: `${length} characters`,
+              }))}
+              onChange={(length) =>
                 onSaveSuggestionSettings({
                   ...suggestionSettings,
-                  minimum_prefix_length: Number(event.currentTarget.value),
+                  minimum_prefix_length: Number(length),
                 })
               }
-            >
-              {[2, 3, 4].map((length) => (
-                <option key={length} value={length}>
-                  {length} characters
-                </option>
-              ))}
-            </select>
-          </label>
+            />
+          </div>
           <label className="settings-row assistance-option">
             <span className="settings-row-text">
               Spellcheck
@@ -183,17 +191,17 @@ export function WindowSettings({
               }
             />
           </label>
-          <label className="settings-row">
-            <span className="settings-row-text">Dictionary</span>
-            <select
+          <div className="settings-row">
+            <span className="settings-row-text" id="settings-dictionary">
+              Dictionary
+            </span>
+            <Select
+              labelledBy="settings-dictionary"
               value={spellSettings.language}
-              onChange={(event) =>
-                onSaveSpellSettings({ ...spellSettings, language: event.currentTarget.value })
-              }
-            >
-              <option value="en_US">English (US)</option>
-            </select>
-          </label>
+              options={[{ value: "en_US", label: "English (US)" }]}
+              onChange={(language) => onSaveSpellSettings({ ...spellSettings, language })}
+            />
+          </div>
         </div>
         <button
           className="secondary-button settings-action"
