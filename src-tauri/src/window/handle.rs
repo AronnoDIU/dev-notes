@@ -7,6 +7,9 @@ use super::geometry::{
     HANDLE_HEIGHT, HANDLE_WIDTH, MonitorArea, WindowState, centered_handle_y, clamp_handle_y,
 };
 
+/// Delay before the handle is first shown at startup (see `build`).
+const HANDLE_FIRST_SHOW_DELAY_MS: u64 = 600;
+
 pub fn build(
     app: &AppHandle,
     state: &WindowState,
@@ -24,7 +27,7 @@ pub fn build(
         .resizable(false)
         .always_on_top(true)
         .skip_taskbar(true)
-        .visible(state.hidden)
+        .visible(false)
         .build()?;
     handle.set_min_size(Some(LogicalSize::new(
         f64::from(HANDLE_WIDTH),
@@ -34,6 +37,22 @@ pub fn build(
         f64::from(HANDLE_WIDTH),
         f64::from(HANDLE_HEIGHT),
     )))?;
+    if state.hidden {
+        // Shown once its page has settled: GTK gives a window that is mapped
+        // or loading at creation its default size (200x200), and a size set
+        // during that time is replaced. Showing later, as Hide does, keeps 24x64.
+        let handle = handle.clone();
+        let (state, area) = (state.clone(), area.clone());
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(HANDLE_FIRST_SHOW_DELAY_MS));
+            let result = handle
+                .show()
+                .and_then(|()| apply_geometry(&handle, &state, &area));
+            if let Err(error) = result {
+                eprintln!("dev-notes: failed to show the handle: {error}");
+            }
+        });
+    }
     Ok(handle)
 }
 
