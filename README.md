@@ -84,7 +84,7 @@ See [`docs/phase-2-manual-tests.md`](docs/phase-2-manual-tests.md) for feature a
 
 ## Snap packaging
 
-`snap/snapcraft.yaml` builds a strictly confined core24 snap with the `gnome` extension, which provides GTK3, WebKitGTK 4.1 and the tray library from the shared `gnome-46-2404` platform snap. The binary must be built on Ubuntu 24.04, so `.github/workflows/snap.yml` builds it in CI and uploads it as an artifact. Every push to `main` (and every `v*` tag) also releases it to the Snap Store's stable channel; a manual run can choose another channel or skip publishing. Publishing needs the `SNAPCRAFT_LOGIN_FILE` repository secret (`snapcraft export-login`).
+`snap/snapcraft.yaml` builds a strictly confined core24 snap with the `gnome` extension, which provides GTK3, WebKitGTK 4.1 and the tray library from the shared `gnome-46-2404` platform snap. The binary must be built on Ubuntu 24.04, so `.github/workflows/snap.yml` builds it in CI and uploads it as an artifact. Every push to `main` (and every `v*` tag) also releases it to the Snap Store's stable channel, except a push that only changes docs, tests or repo config (the `paths-ignore` list in the workflow); a manual run can choose another channel or skip publishing. Publishing needs the `SNAPCRAFT_LOGIN_FILE` repository secret (`snapcraft export-login`).
 
 ## License
 
